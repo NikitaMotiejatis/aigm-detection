@@ -100,7 +100,9 @@ def make_loader(dataset, batch_size: int, workers: int, device: torch.device, se
     generator = torch.Generator().manual_seed(seed)
     return DataLoader(
         dataset, batch_size=batch_size, sampler=sampler, num_workers=workers,
-        pin_memory=device.type == "cuda", persistent_workers=workers > 0,
+        # no pinned memory: WSL 2 limits page-locked host RAM, and two runs sharing the GPU
+        # (slots: 2) ran out of it (cuMemHostAlloc). The copy it speeds up is a few ms per batch.
+        pin_memory=False, persistent_workers=workers > 0,
         worker_init_fn=_seed_worker, generator=generator,
         drop_last=sampler is not None and len(dataset) % batch_size == 1,  # BatchNorm needs 2
     )  # fmt: skip
