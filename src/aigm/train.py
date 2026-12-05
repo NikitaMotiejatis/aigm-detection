@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import random
 import tempfile
 import time
@@ -27,6 +29,7 @@ class DataPaths:
     root: Path
     processed: Path
     manifest: Path
+    perturbed: Path
 
     def split(self, name: str) -> Path:
         return self.root / name
@@ -35,8 +38,42 @@ class DataPaths:
 def data_paths(cfg: DictConfig) -> DataPaths:
     root = Path(cfg.data.root)
     if cfg.data.get("synthetic", False):
-        return DataPaths(root, root / "processed", ensure_cache(root))
-    return DataPaths(root, Path(cfg.processed_dir), Path(cfg.manifest))
+        return DataPaths(root, root / "processed", ensure_cache(root), root / "perturbed")
+    # perturbed sets belong to the machine that built them, like the cache location
+    perturbed = Path(os.environ.get("PERTURBED_DIR", "data/perturbed"))
+    return DataPaths(root, Path(cfg.processed_dir), Path(cfg.manifest), perturbed)
+
+
+def resolve_sources(paths: DataPaths, sources: list[str],
+                    perturbation=None) -> tuple[dict[str, Path], str]:  # fmt: skip
+    """Directories of the sources that come from a perturbed set, and the hash of all data read.
+
+    `perturbation` maps a source to the name of a perturbed set (`aigm perturb <name>`). Without
+    one the hash is that of the processed cache alone, as before perturbed sets existed.
+    """
+    perturbation = dict(perturbation or {})
+    unknown = set(perturbation) - set(sources)
+    if unknown:
+        raise ValueError(f"perturbation names sources that are not read: {sorted(unknown)}")
+    base = tracking.check_cache(paths.processed, paths.manifest,
+                                [s for s in sources if s not in perturbation] or sources)
+    if not perturbation:
+        return {}, base
+    dirs, parts = {}, [base]
+    for source, name in sorted(perturbation.items()):
+        folder = paths.perturbed / name
+        manifest = folder / "CACHE.sha256"
+        if not manifest.exists():
+            raise FileNotFoundError(f"perturbed set '{name}' is not built in {paths.perturbed}; "
+                                    f"run `aigm perturb {name}` on this machine")  # fmt: skip
+        dirs[source] = folder
+        parts.append(f"{source}={name}:{tracking.check_cache(folder, manifest, [source])}")
+    return dirs, hashlib.sha256("\n".join(parts).encode()).hexdigest()
+
+
+def label_map(entry) -> dict[str, int] | None:
+    value = entry.get("label_by_source")
+    return {str(k): int(v) for k, v in value.items()} if value else None
 
 
 def select_device(name: str) -> torch.device:
@@ -95,11 +132,14 @@ def train(cfg: DictConfig) -> str:
     generators = list(generators) if generators is not None else None
     train_files = [paths.split(f) for f in cfg.data.train]
     val_files = [paths.split(f) for f in cfg.data.val]
-    cache_hash = tracking.check_cache(paths.processed, paths.manifest, sources)
+    dirs, cache_hash = resolve_sources(paths, sources, cfg.data.get("perturbation"))
+    labels = label_map(cfg.data)
 
     train_set = ClipDataset(train_files, paths.processed, sources, generators, train=True,
-                            gain_db=float(cfg.data.gain_db))  # fmt: skip
-    val_set = ClipDataset(val_files, paths.processed, sources, generators)
+                            gain_db=float(cfg.data.gain_db), source_dirs=dirs,
+                            label_by_source=labels)  # fmt: skip
+    val_set = ClipDataset(val_files, paths.processed, sources, generators, source_dirs=dirs,
+                          label_by_source=labels)  # fmt: skip
     sampler = balanced_sampler(train_set, torch.Generator().manual_seed(int(cfg.seed)))
     t = cfg.train
     workers = int(cfg.data.num_workers)

@@ -80,11 +80,39 @@ def _train(args: argparse.Namespace) -> int:
 
 
 def _eval(args: argparse.Namespace) -> int:
+    from aigm import tracking
     from aigm.evaluate import evaluate_run
 
-    result = evaluate_run(args.run_id, args.testset, args.testsets, args.overrides, args.model)
-    for name, value in result.items():
-        print(f"{name}: {value:.6f}")
+    if args.runs_of:
+        targets = [(run_id, None) for run_id in tracking.finished_train_runs(args.runs_of)]
+        if not targets:
+            print(f"no finished clean training runs in '{args.runs_of}'")
+            return 1
+    else:
+        targets = [(args.run_id, args.model)]
+    for run_id, model in targets:
+        for testset in args.testset:
+            print(f"== {model or run_id} on {testset}", flush=True)
+            result = evaluate_run(run_id, testset, args.testsets, args.overrides, model,
+                                  args.log_experiment)  # fmt: skip
+            for name, value in result.items():
+                print(f"{name}: {value:.6f}")
+    return 0
+
+
+def _perturb(args: argparse.Namespace) -> int:
+    from omegaconf import OmegaConf
+
+    from aigm.data.perturb import perturb
+
+    specs = OmegaConf.load(args.perturbations)
+    names = list(specs) if args.name == "all" else [args.name]
+    for name in names:
+        if name not in specs:
+            print(f"no perturbation '{name}' in {args.perturbations}; have {sorted(specs)}")
+            return 1
+        counts = perturb(name, specs[name], _config(args), force=args.force, workers=args.workers)
+        print(f"{name}: " + ", ".join(f"{s} {n} clips" for s, n in counts.items()), flush=True)
     return 0
 
 
@@ -162,12 +190,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("overrides", nargs="*", metavar="key=value", help="config overrides")
     p.set_defaults(run=_train)
 
-    p = sub.add_parser("eval", help="evaluate a run's checkpoint on a named test set")
+    p = sub.add_parser("perturb", help="build a perturbed copy of test or training clips")
+    p.add_argument("name", help="entry of the perturbations file, or `all`")
+    p.add_argument("--perturbations", default="configs/perturbations.yaml")
+    p.add_argument("--force", action="store_true", help="replace an existing perturbed set")
+    p.add_argument("--workers", type=int, default=None)
+    _add_config(p)
+    p.set_defaults(run=_perturb)
+
+    p = sub.add_parser("eval", help="evaluate a run's checkpoint on named test sets")
     which = p.add_mutually_exclusive_group(required=True)
     which.add_argument("--run", dest="run_id", help="MLflow run id of training")
     which.add_argument("--model", help="registry model, `name` or `name/version`")
-    p.add_argument("--testset", required=True)
+    which.add_argument("--runs-of", metavar="EXPERIMENT",
+                       help="every finished clean training run of an experiment")
+    p.add_argument("--testset", required=True, action="append",
+                   help="test set name; repeat for several")
     p.add_argument("--testsets", default="configs/testsets.yaml")
+    p.add_argument("--log-experiment", default=None,
+                   help="MLflow experiment for the results (default: that of the training run)")
     p.add_argument("overrides", nargs="*", metavar="key=value", help="config overrides")
     p.set_defaults(run=_eval)
 

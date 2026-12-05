@@ -1,0 +1,25 @@
+# Perturbed sets for `aigm perturb <name>`, written to data/perturbed/<name>/ (PERTURBED_DIR).
+# A set is built on the machine that uses it and never copied (PLAN.md WP1 step 7). The codec
+# transform starts from the raw files, so it runs on machine A only.
+#
+# E7 codec control. AAC runs at 44.1 kHz and Opus at 48 kHz, as on YouTube; 128 kbps both.
+# With two codecs, each track gets one of them, chosen from a hash of `seed` and its track id.
+codec_aac:      # C1 (generated) and C2 (both classes) of the E1 test split
+  transform: codec
+  codecs: [aac]
+  bitrate: 128k
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+codec_opus:
+  transform: codec
+  codecs: [opus]
+  bitrate: 128k
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+codec_mixed:    # E7 part 2: generated training and validation clips, AAC or Opus per track
+  transform: codec
+  codecs: [aac, opus]
+  seed: 0
+  bitrate: 128k
+  splits: [splits/fmc_train.csv, splits/fmc_val.csv]
+  sources: [fakemusiccaps]

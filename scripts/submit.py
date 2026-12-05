@@ -31,6 +31,7 @@ class Job:
     config_sha256: str
     device: str
     synthetic: bool
+    perturbed: bool
 
 
 def expand(sweep, extra: list[str]) -> list[Job]:
@@ -40,7 +41,8 @@ def expand(sweep, extra: list[str]) -> list[Job]:
             overrides = [*variant, f"seed={seed}", *extra]
             cfg = load_config(REPO / sweep.config, overrides)
             jobs.append(Job(overrides, cfg.experiment, config_hash(cfg), cfg.device,
-                            bool(cfg.data.get("synthetic", False))))  # fmt: skip
+                            bool(cfg.data.get("synthetic", False)),
+                            bool(cfg.data.get("perturbation"))))  # fmt: skip
     return jobs
 
 
@@ -67,6 +69,9 @@ def docker_command(job: Job, config: str, image: str) -> list[str]:
     if not job.synthetic:
         processed = Path(os.environ.get("PROCESSED_DIR", REPO / "data/processed")).resolve()
         command += ["-v", f"{processed}:/app/data/processed:ro"]
+    if job.perturbed:
+        perturbed = Path(os.environ.get("PERTURBED_DIR", REPO / "data/perturbed")).resolve()
+        command += ["-v", f"{perturbed}:/app/data/perturbed:ro"]
     return [*command, image, "train", "--config", config, *job.overrides]
 
 
@@ -123,6 +128,11 @@ def main(argv: list[str] | None = None) -> int:
         for command in commands:
             print(" ".join(command))
         return 0
+    if commands and subprocess.run(["docker", "image", "inspect", args.image],
+                                   capture_output=True).returncode:  # fmt: skip
+        print(f"ERROR: image {args.image} does not exist; build it with `make image` "
+              "(e.g. `make image submit EXP=...`)", file=sys.stderr)  # fmt: skip
+        return 1
     if commands and not container_reaches_server(args.image):
         return 1
 

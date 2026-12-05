@@ -73,6 +73,7 @@ def config_hash(cfg: DictConfig) -> str:
     """Hash of what defines a run; the cache location differs between host and container."""
     values = OmegaConf.to_container(cfg, resolve=True)
     values.pop("processed_dir", None)
+    values.pop("perturbed_dir", None)
     text = OmegaConf.to_yaml(OmegaConf.create(values), sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -233,6 +234,17 @@ def sync() -> tuple[int, int]:
         except (MlflowException, OSError) as error:
             print(f"upload of {entry.name} failed: {error}", flush=True)
     return uploaded, len(entries) - uploaded
+
+
+def finished_train_runs(experiment: str) -> list[str]:
+    """Ids of the clean, finished training runs of an experiment, oldest first."""
+    client = MlflowClient()
+    found = client.get_experiment_by_name(experiment)
+    if found is None:
+        raise ValueError(f"no experiment '{experiment}'")
+    query = "tags.kind = 'train' and tags.dirty = 'false' and attributes.status = 'FINISHED'"
+    runs = client.search_runs([found.experiment_id], query, order_by=["attributes.start_time ASC"])
+    return [run.info.run_id for run in runs]
 
 
 def register_best(experiment: str, suffix: str) -> dict[str, tuple[str, str]]:

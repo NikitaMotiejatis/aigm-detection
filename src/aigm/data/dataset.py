@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +20,9 @@ class ClipDataset(Dataset):
     sources:     keep only these sources (default: all in the split files).
     generators:  keep only generated clips of these generators; real clips are always kept.
     train:       apply the training augmentation, a random gain of +-gain_db.
+    source_dirs: read these sources from another directory in the cache format (a perturbed set).
+    label_by_source: give every clip of these sources this label, and its source as generator
+                 (E7 part 3: MusicCaps real against FMA real).
     """
 
     def __init__(
@@ -30,6 +33,8 @@ class ClipDataset(Dataset):
         generators: Sequence[str] | None = None,
         train: bool = False,
         gain_db: float = 6.0,
+        source_dirs: Mapping[str, str | Path] | None = None,
+        label_by_source: Mapping[str, int] | None = None,
     ) -> None:
         if isinstance(split_files, str | Path):
             split_files = [split_files]
@@ -46,10 +51,18 @@ class ClipDataset(Dataset):
             raise ValueError("no clips left after filtering by source and generator")
         if table["clip_id"].duplicated().any():
             raise ValueError("a clip appears more than once in the split files")
+        if label_by_source:
+            relabel = table["source"].isin(list(label_by_source))
+            table = table.assign(
+                label=table["source"].map(dict(label_by_source)).where(relabel, table["label"])
+                .astype(int),
+                generator=table["source"].where(relabel, table["generator"]),
+            )  # fmt: skip
         self.processed_dir = Path(processed_dir)
+        self.source_dirs = {s: Path(d) for s, d in (source_dirs or {}).items()}
         rows = []
         for source, part in table.groupby("source", sort=False):
-            index = read_index(self.processed_dir, source).set_index("clip_id")
+            index = read_index(self._dir(source), source).set_index("clip_id")
             missing = part.loc[~part["clip_id"].isin(index.index), "clip_id"]
             if len(missing):
                 raise KeyError(f"{len(missing)} clips of '{source}' are in the split but not "
@@ -65,10 +78,13 @@ class ClipDataset(Dataset):
     def __len__(self) -> int:
         return len(self.table)
 
+    def _dir(self, source: str) -> Path:
+        return self.source_dirs.get(source, self.processed_dir)
+
     def _array(self, source: str) -> np.memmap:
         # opened on first use, so that every data loader worker has its own handle
         if source not in self._arrays:
-            self._arrays[source] = open_array(self.processed_dir, source)
+            self._arrays[source] = open_array(self._dir(source), source)
         return self._arrays[source]
 
     def __getitem__(self, i: int) -> tuple[torch.Tensor, int, str, str]:

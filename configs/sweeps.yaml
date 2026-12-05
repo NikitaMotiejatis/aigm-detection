@@ -15,3 +15,17 @@ e1_indomain:
     - [model.name=resnet18]
     - [model.name=mobilenet_v2]
     - [model.name=smallcnn, model.pretrained=false]
+
+e7_codec_matched:       # needs `aigm perturb codec_mixed` first
+  config: configs/e7_codec_matched.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - [model.name=resnet18]
+
+e7_dataset_identity:
+  config: configs/e7_dataset_identity.yaml
+  seeds: [0]
+  slots: 1
+  variants:
+    - [model.name=resnet18]

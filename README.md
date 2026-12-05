@@ -181,7 +181,7 @@ started from a working tree with uncommitted changes is tagged `dirty=true`.
 ### Image and run queue (machine A)
 
 ```bash
-make image                       # builds aigm:<commit>; about 10 GB, data is mounted at run time
+make image                       # builds aigm:<commit> (~10 GB), then removes older aigm images
 make submit EXP=smoke            # one CPU run in the image, logged to MLFLOW_TRACKING_URI
 make submit EXP=e1_indomain      # 3 models x 3 seeds
 make submit EXP=e1_indomain ARGS="--slots 2 --dry-run"
@@ -204,6 +204,37 @@ uv run aigm sync                                 # upload results waiting in out
 `aigm eval` writes its complete result to `outbox/` and then uploads it. If the server is
 unreachable, the result stays there until `aigm sync`, and models already in `models/` remain
 usable. Uploading the same entry twice creates one run.
+
+### Perturbed test sets and the codec control (E7)
+
+```bash
+uv run aigm perturb codec_aac          # machine A: E1 test split through AAC 128 kbps (~1 min)
+uv run aigm perturb codec_opus         # the same through Opus 128 kbps
+uv run aigm perturb codec_mixed        # generated train + val clips, AAC or Opus per track
+uv run aigm eval --runs-of e1_indomain --log-experiment e7_codec \
+    --testset fmc_test --testset fmc_test_c1_aac --testset fmc_test_c1_opus \
+    --testset fmc_test_c2_aac --testset fmc_test_c2_opus --testset fma_test
+make submit EXP=e7_codec_matched       # part 2: ResNet18 trained on codec-matched clips, 3 seeds
+make submit EXP=e7_dataset_identity    # part 3: ResNet18, MusicCaps real against FMA real
+uv run aigm eval --runs-of e7_codec_matched --testset fmc_test --testset fmc_test_c1_aac \
+    --testset fmc_test_c1_opus
+uv run aigm eval --runs-of e7_dataset_identity --testset musiccaps_vs_fma
+```
+
+Perturbed sets are defined in `configs/perturbations.yaml` and written to `data/perturbed/<name>/`
+(`PERTURBED_DIR`) in the cache format, with their own `CACHE.sha256`. They are built on the
+machine that uses them and never copied. The codec transform starts from the raw file: resample
+to the codec's rate (AAC 44.1 kHz, Opus 48 kHz), encode, decode, store as 16 bit, then convert
+exactly as `aigm prepare` does, so a transcoded generated clip takes the same path as a real one.
+It therefore needs `data/raw/` and runs on machine A. Rebuilding gives identical audio.
+
+A test set in `configs/testsets.yaml` can read a source from a perturbed set (`perturbation`),
+relabel whole sources (`label_by_source`), and name a `baseline` test set; then the evaluation
+also scores the baseline and logs `flip_rate_generated`, `flip_rate_real` and per-generator flip
+rates (the share of tracks whose decision at the validation threshold changes). Conditions:
+`fmc_test` is C0, `fmc_test_c1_*` transcode the generated clips only, `fmc_test_c2_*` both
+classes. `--runs-of` evaluates every finished training run of an experiment from a clean commit;
+`--log-experiment` puts the results into another MLflow experiment.
 
 ### Backup and read-only mirror
 
@@ -282,6 +313,7 @@ Runs logged there stay on that machine and are not part of the shared results.
 | 4 | Cross-dataset: all trained models evaluated without retraining | Echoes |
 | 5 | Robustness: pitch shift, time stretch, EQ, reverb, noise, 64 kbps MP3/AAC/Opus | test sets of 1–3 |
 | 6 | Attribution analysis (Grad-CAM, Integrated Gradients, Occlusion) of failure cases | failures from 2, 4, 5 |
+| 7 | Codec control: E1 models on test clips with matched codecs, a codec-matched ResNet18, MusicCaps real vs FMA real | FakeMusicCaps + MusicCaps, FMA small |
 
 Every training run is a container started with `docker run --gpus all` that logs parameters,
 metrics and the model to one MLflow server. The 12 GB machine trains; the 8 GB machine runs

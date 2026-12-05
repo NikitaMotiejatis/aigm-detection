@@ -14,6 +14,9 @@ test:
 image:
 	docker build --build-arg GIT_COMMIT=$(GIT_COMMIT) --build-arg GIT_DIRTY=$(GIT_DIRTY) \
 		--build-arg IMAGE_TAG=$(IMAGE_TAG) -t $(IMAGE) .
+	@# reached only after a successful build; an image still used by a container is kept
+	@docker images aigm --format '{{.Repository}}:{{.Tag}}' | grep -vxF '$(IMAGE)' \
+		| xargs -r docker rmi 2>/dev/null || true
 
 submit:
 	uv run python scripts/submit.py $(EXP) --image $(IMAGE) $(ARGS)

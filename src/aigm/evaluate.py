@@ -16,7 +16,16 @@ from aigm import tracking
 from aigm.data.dataset import ClipDataset
 from aigm.metrics import average_per_track, bootstrap_ci, eer, summarise
 from aigm.models import build_model
-from aigm.train import clip_scores, data_paths, make_loader, predict, select_device
+from aigm.train import (
+    DataPaths,
+    clip_scores,
+    data_paths,
+    label_map,
+    make_loader,
+    predict,
+    resolve_sources,
+    select_device,
+)
 
 
 def metrics_for(clips: pd.DataFrame, threshold: float, n_boot: int, seed: int) -> dict[str, float]:
@@ -35,14 +44,52 @@ def metrics_for(clips: pd.DataFrame, threshold: float, n_boot: int, seed: int) -
     return result
 
 
+def flip_rates(base: pd.DataFrame, perturbed: pd.DataFrame, threshold: float) -> dict[str, float]:
+    """Share of tracks whose decision at `threshold` differs between two scorings of one set."""
+    after = average_per_track(perturbed)[["track_id", "score"]]
+    both = average_per_track(base).merge(after, on="track_id", suffixes=("_base", ""))
+    if len(both) != len(after):
+        raise ValueError("the baseline test set does not contain the same tracks")
+    both["flip"] = (both["score_base"] >= threshold) != (both["score"] >= threshold)
+    both["shift"] = both["score"] - both["score_base"]
+    result = {}
+    for label, name in ((1, "generated"), (0, "real")):
+        part = both[both["label"] == label]
+        if len(part):
+            result |= {f"flip_rate_{name}": float(part["flip"].mean()),
+                       f"score_shift_{name}": float(part["shift"].mean())}  # fmt: skip
+    for generator, part in both[both["label"] == 1].groupby("generator"):
+        result[f"{generator}/flip_rate"] = float(part["flip"].mean())
+    return result
+
+
+def testset_dataset(testsets, name: str, paths: DataPaths) -> tuple[ClipDataset, str, list[Path]]:
+    """The dataset of a named test set, the hash of the data it reads and its split files."""
+    if name not in testsets:
+        raise KeyError(f"no test set '{name}'; have {sorted(testsets)}")
+    entry = testsets[name]
+    files = [paths.split(f) for f in entry.splits]
+    sources = list(entry.sources)
+    generators = list(entry.generators) if entry.get("generators") is not None else None
+    dirs, cache_hash = resolve_sources(paths, sources, entry.get("perturbation"))
+    dataset = ClipDataset(files, paths.processed, sources, generators, source_dirs=dirs,
+                          label_by_source=label_map(entry))  # fmt: skip
+    return dataset, cache_hash, files
+
+
 def evaluate_run(
     run_id: str | None,
     testset: str,
     testsets_file: str | Path = "configs/testsets.yaml",
     overrides: Sequence[str] = (),
     model_name: str | None = None,
+    log_experiment: str | None = None,
 ) -> dict[str, float]:
-    """Evaluate a run or a registry model. The result goes through the outbox (WP3 step 5)."""
+    """Evaluate a run or a registry model. The result goes through the outbox (WP3 step 5).
+
+    The result is logged to the experiment of the training run unless `log_experiment` is given.
+    A test set with `baseline: <other test set>` also gets flip rates against that one.
+    """
     tracking.pull()
     if model_name:
         local, run_id = tracking.cached_model(model_name)
@@ -56,18 +103,9 @@ def evaluate_run(
         cfg = OmegaConf.merge(cfg, OmegaConf.from_dotlist(list(overrides)))
 
     testsets = OmegaConf.load(testsets_file)
-    if testset not in testsets:
-        raise KeyError(f"no test set '{testset}' in {testsets_file}; have {sorted(testsets)}")
-    entry = testsets[testset]
-    if entry.get("perturbation") is not None:
-        raise NotImplementedError("perturbed test sets arrive with `aigm perturb` (E5, E7)")
-
     paths = data_paths(cfg)
-    files = [paths.split(f) for f in entry.splits]
-    sources = list(entry.sources)
-    generators = list(entry.generators) if entry.get("generators") is not None else None
-    cache_hash = tracking.check_cache(paths.processed, paths.manifest, sources)
-    dataset = ClipDataset(files, paths.processed, sources, generators)
+    dataset, cache_hash, files = testset_dataset(testsets, testset, paths)
+    baseline = testsets[testset].get("baseline")
 
     device = select_device(cfg.device)
     model = build_model(cfg, pretrained=False)
@@ -78,9 +116,19 @@ def evaluate_run(
     clips = clip_scores(dataset, predict(model, loader, device, bool(cfg.train.amp)))
     threshold = float(checkpoint["val_threshold"])
     result = metrics_for(clips, threshold, int(cfg.eval.n_boot), int(cfg.seed))
+    if baseline:
+        base_set, _, _ = testset_dataset(testsets, baseline, paths)
+        base_loader = make_loader(base_set, cfg.train.eval_batch_size, int(cfg.data.num_workers),
+                                  device, int(cfg.seed))  # fmt: skip
+        base = clip_scores(base_set, predict(model, base_loader, device, bool(cfg.train.amp)))
+        result |= flip_rates(base, clips, threshold)
 
+    experiment = log_experiment or cfg.experiment
     tags = tracking.run_tags("eval", device, cache_hash, files)
-    tags |= {"eval_of": run_id, "testset": testset, "experiment_name": cfg.experiment}
+    tags |= {"eval_of": run_id, "testset": testset, "experiment_name": experiment,
+             "source_experiment": cfg.experiment}  # fmt: skip
+    if baseline:
+        tags["baseline_testset"] = baseline
     if model_name:
         tags["registry_model"] = model_name
     params = {"testset": testset, "source_run": run_id, "val_threshold": threshold,
@@ -89,7 +137,7 @@ def evaluate_run(
         scores = Path(tmp) / f"{testset}.csv"
         clips.to_csv(scores, index=False)
         metrics = {k: v for k, v in result.items() if np.isscalar(v)}
-        entry = tracking.write_outbox(cfg.experiment, f"eval-{testset}-{run_id[:8]}", tags, params,
+        entry = tracking.write_outbox(experiment, f"eval-{testset}-{run_id[:8]}", tags, params,
                                       metrics, {"scores": scores})  # fmt: skip
     uploaded, pending = tracking.sync()
     hint = f" (run `aigm sync` later; newest: {entry.name})" if pending else ""

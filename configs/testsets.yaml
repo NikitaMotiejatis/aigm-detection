@@ -1,5 +1,7 @@
 # Named test sets for `aigm eval --testset <name>`. Split paths are relative to `data.root`.
 # `generators: null` keeps all; real clips are always kept. Echoes has no real class of its own.
+# `perturbation` reads a source from a perturbed set (configs/perturbations.yaml), `baseline`
+# adds flip rates against another test set, `label_by_source` relabels whole sources.
 fmc_val: {splits: [splits/fmc_val.csv], sources: [fakemusiccaps, musiccaps]}
 fmc_test: {splits: [splits/fmc_test.csv], sources: [fakemusiccaps, musiccaps]}
 fma_test: {splits: [splits/fma_test.csv], sources: [fma_small]}
@@ -10,5 +12,31 @@ echoes_vs_musiccaps:
 echoes_vs_fma:
   splits: [splits/echoes_test.csv, splits/fma_test.csv]
   sources: [echoes, fma_small]
+# E7 codec control: C0 is fmc_test; C1 transcodes the generated clips, C2 both classes.
+fmc_test_c1_aac:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: codec_aac}
+  baseline: fmc_test
+fmc_test_c1_opus:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: codec_opus}
+  baseline: fmc_test
+fmc_test_c2_aac:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: codec_aac, musiccaps: codec_aac}
+  baseline: fmc_test
+fmc_test_c2_opus:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: codec_opus, musiccaps: codec_opus}
+  baseline: fmc_test
+# E7 part 3: MusicCaps real (label 0) against FMA real (label 1).
+musiccaps_vs_fma:
+  splits: [splits/fmc_test.csv, splits/fma_test.csv]
+  sources: [musiccaps, fma_small]
+  label_by_source: {fma_small: 1}
 smoke_val: {splits: [splits/val.csv], sources: [synthetic]}
 smoke_test: {splits: [splits/test.csv], sources: [synthetic]}
