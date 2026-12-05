@@ -128,6 +128,11 @@ def main(argv: list[str] | None = None) -> int:
         for command in commands:
             print(" ".join(command))
         return 0
+    if commands and subprocess.run(["docker", "image", "inspect", args.image],
+                                   capture_output=True).returncode:  # fmt: skip
+        print(f"ERROR: image {args.image} does not exist; build it with `make image` "
+              "(e.g. `make image submit EXP=...`)", file=sys.stderr)  # fmt: skip
+        return 1
     if commands and not container_reaches_server(args.image):
         return 1
 
