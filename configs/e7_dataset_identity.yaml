@@ -1,0 +1,43 @@
+# E7 part 3: can a ResNet18 tell MusicCaps real (label 0) from FMA small real (label 1)?
+# If it can, dataset identity is learnable and a threat to every cross-dataset result.
+experiment: e7_dataset_identity
+seed: 0
+device: auto
+processed_dir: ${oc.env:PROCESSED_DIR,data/processed}
+manifest: splits/CACHE.sha256
+
+data:
+  root: .
+  train: [splits/fmc_train.csv, splits/fma_train.csv]
+  val: [splits/fmc_val.csv, splits/fma_val.csv]
+  sources: [musiccaps, fma_small]
+  label_by_source: {fma_small: 1}
+  train_generators: null       # null = all five
+  gain_db: 6
+  num_workers: 6
+
+model:
+  name: resnet18               # resnet18 | mobilenet_v2 | smallcnn
+  pretrained: true
+
+frontend:
+  sample_rate: 16000
+  n_fft: 2048
+  hop_length: 512
+  n_mels: 128
+  f_min: 20
+  f_max: 7000
+  top_db: 80
+  size: 224
+
+train:
+  epochs: 10
+  batch_size: 64
+  eval_batch_size: 64          # also has to fit in the 8 GB of machine B
+  lr: 0.001
+  weight_decay: 0.01
+  patience: 3                  # epochs without a better validation EER
+  amp: true
+
+eval:
+  n_boot: 1000

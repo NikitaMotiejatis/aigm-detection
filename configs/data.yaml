@@ -2,6 +2,7 @@
 # changes the bytes of the processed cache, which is built once on machine A.
 raw_dir: ${oc.env:DATA_DIR,data/raw}
 processed_dir: ${oc.env:PROCESSED_DIR,data/processed}
+perturbed_dir: ${oc.env:PERTURBED_DIR,data/perturbed}   # aigm perturb; built where it is evaluated
 
 audio:
   sample_rate: 16000
