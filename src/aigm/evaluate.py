@@ -40,7 +40,7 @@ def metrics_for(clips: pd.DataFrame, threshold: float, n_boot: int, seed: int) -
     for generator, part in tracks[tracks["label"] == 1].groupby("generator"):
         both = pd.concat([real, part])
         one = summarise(both["label"], both["score"], threshold)
-        result |= {f"{generator}/{k}": one[k] for k in ("eer", "auc", "tpr")}
+        result |= {f"{generator}/{k}": one[k] for k in ("eer", "auc", "tpr", "accuracy", "f1")}
     return result
 
 
@@ -129,6 +129,8 @@ def evaluate_run(
              "source_experiment": cfg.experiment}  # fmt: skip
     if baseline:
         tags["baseline_testset"] = baseline
+    if cfg.data.get("train_generators") is not None:  # E2: rows of the cross-generator matrix
+        tags["train_generators"] = ",".join(cfg.data.train_generators)
     if model_name:
         tags["registry_model"] = model_name
     params = {"testset": testset, "source_run": run_id, "val_threshold": threshold,

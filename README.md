@@ -205,6 +205,21 @@ uv run aigm sync                                 # upload results waiting in out
 unreachable, the result stays there until `aigm sync`, and models already in `models/` remain
 usable. Uploading the same entry twice creates one run.
 
+### Cross-generator generalisation (E2)
+
+```bash
+make submit EXP=e2_cross_generator     # real + one generator: 5 generators x 3 models x 3 seeds
+make submit EXP=e2_leave_one_out       # real + four generators, one held out: 45 runs
+uv run aigm eval --runs-of e2_cross_generator --testset fmc_test
+uv run aigm eval --runs-of e2_leave_one_out --testset fmc_test
+```
+
+Training and validation use only the generators in `data.train_generators`, so the threshold for
+accuracy and F1 comes from the training generator's validation split. Evaluation on `fmc_test`
+logs `<generator>/eer`, `/auc`, `/accuracy`, `/f1` and `/tpr` for all five generators; with the
+`train_generators` tag of each evaluation run these give one row of the 5 x 5 EER matrix, or, for
+leave-one-generator-out, the result on the held-out generator.
+
 ### Perturbed test sets and the codec control (E7)
 
 ```bash

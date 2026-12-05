@@ -159,7 +159,11 @@ def train(cfg: DictConfig) -> str:
     tags = tracking.run_tags("train", device, cache_hash, train_files + val_files)
     tags["config_sha256"] = tracking.config_hash(cfg)
     tags["experiment_name"] = cfg.experiment
-    with mlflow.start_run(run_name=f"{cfg.model.name}-seed{cfg.seed}", tags=tags) as run, \
+    name = f"{cfg.model.name}-seed{cfg.seed}"
+    if generators is not None:  # E2: which generators the model saw
+        tags["train_generators"] = ",".join(generators)
+        name += "-" + "+".join(generators)
+    with mlflow.start_run(run_name=name, tags=tags) as run, \
             tempfile.TemporaryDirectory() as tmp:  # fmt: skip
         container = OmegaConf.to_container(cfg, resolve=True)
         mlflow.log_params(tracking.flatten(container))
