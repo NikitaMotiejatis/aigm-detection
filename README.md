@@ -181,7 +181,7 @@ started from a working tree with uncommitted changes is tagged `dirty=true`.
 ### Image and run queue (machine A)
 
 ```bash
-make image                       # builds aigm:<commit>; about 10 GB, data is mounted at run time
+make image                       # builds aigm:<commit> (~10 GB), then removes older aigm images
 make submit EXP=smoke            # one CPU run in the image, logged to MLFLOW_TRACKING_URI
 make submit EXP=e1_indomain      # 3 models x 3 seeds
 make submit EXP=e1_indomain ARGS="--slots 2 --dry-run"
