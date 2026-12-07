@@ -212,13 +212,17 @@ make submit EXP=e2_cross_generator     # real + one generator: 5 generators x 3 
 make submit EXP=e2_leave_one_out       # real + four generators, one held out: 45 runs
 uv run aigm eval --runs-of e2_cross_generator --testset fmc_test
 uv run aigm eval --runs-of e2_leave_one_out --testset fmc_test
+uv run aigm eval --runs-of e2_cross_generator --testset fmc_val
+uv run aigm register e2_cross_generator --suffix fmc-1gen --by unseen_val_eer   # models for E4
 ```
 
 Training and validation use only the generators in `data.train_generators`, so the threshold for
 accuracy and F1 comes from the training generator's validation split. Evaluation on `fmc_test`
 logs `<generator>/eer`, `/auc`, `/accuracy`, `/f1` and `/tpr` for all five generators; with the
 `train_generators` tag of each evaluation run these give one row of the 5 x 5 EER matrix, or, for
-leave-one-generator-out, the result on the held-out generator.
+leave-one-generator-out, the result on the held-out generator. In-domain validation EER is 0 for
+many E2 runs, so the models for E4 are chosen per family by `--by unseen_val_eer`: the lowest mean
+`fmc_val` EER on the four generators a run was not trained on.
 
 ### Perturbed test sets and the codec control (E7)
 

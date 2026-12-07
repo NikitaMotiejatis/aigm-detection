@@ -138,7 +138,8 @@ def _sync(_: argparse.Namespace) -> int:
 def _register(args: argparse.Namespace) -> int:
     from aigm import tracking
 
-    for name, (run_id, version) in tracking.register_best(args.experiment, args.suffix).items():
+    chosen = tracking.register_best(args.experiment, args.suffix, args.by)
+    for name, (run_id, version) in chosen.items():
         print(f"{name} version {version}: run {run_id}")
     return 0
 
@@ -219,6 +220,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("register", help="register the best run per model of an experiment")
     p.add_argument("experiment")
     p.add_argument("--suffix", required=True, help="dataset part of the name, e.g. fmc")
+    p.add_argument("--by", choices=["val_eer", "unseen_val_eer"], default="val_eer",
+                   help="unseen_val_eer: mean fmc_val EER on generators not trained on (E2)")
     p.set_defaults(run=_register)
     return parser
 
