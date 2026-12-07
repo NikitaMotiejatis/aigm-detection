@@ -29,3 +29,45 @@ e7_dataset_identity:
   slots: 1
   variants:
     - [model.name=resnet18]
+
+e2_cross_generator:       # 5 training generators x 3 models x 3 seeds = 45 short runs
+  config: configs/e2_cross_generator.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - [model.name=resnet18, 'data.train_generators=[MusicGen_medium]']
+    - [model.name=resnet18, 'data.train_generators=[audioldm2]']
+    - [model.name=resnet18, 'data.train_generators=[musicldm]']
+    - [model.name=resnet18, 'data.train_generators=[mustango]']
+    - [model.name=resnet18, 'data.train_generators=[stable_audio_open]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[MusicGen_medium]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[audioldm2]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[musicldm]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[mustango]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[stable_audio_open]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[MusicGen_medium]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[audioldm2]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[musicldm]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[mustango]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[stable_audio_open]']
+
+e2_leave_one_out:       # 5 held-out generators x 3 models x 3 seeds = 45 runs
+  config: configs/e2_leave_one_out.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - [model.name=resnet18, 'data.train_generators=[audioldm2,musicldm,mustango,stable_audio_open]']
+    - [model.name=resnet18, 'data.train_generators=[MusicGen_medium,musicldm,mustango,stable_audio_open]']
+    - [model.name=resnet18, 'data.train_generators=[MusicGen_medium,audioldm2,mustango,stable_audio_open]']
+    - [model.name=resnet18, 'data.train_generators=[MusicGen_medium,audioldm2,musicldm,stable_audio_open]']
+    - [model.name=resnet18, 'data.train_generators=[MusicGen_medium,audioldm2,musicldm,mustango]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[audioldm2,musicldm,mustango,stable_audio_open]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[MusicGen_medium,musicldm,mustango,stable_audio_open]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[MusicGen_medium,audioldm2,mustango,stable_audio_open]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[MusicGen_medium,audioldm2,musicldm,stable_audio_open]']
+    - [model.name=mobilenet_v2, 'data.train_generators=[MusicGen_medium,audioldm2,musicldm,mustango]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[audioldm2,musicldm,mustango,stable_audio_open]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[MusicGen_medium,musicldm,mustango,stable_audio_open]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[MusicGen_medium,audioldm2,mustango,stable_audio_open]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[MusicGen_medium,audioldm2,musicldm,stable_audio_open]']
+    - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[MusicGen_medium,audioldm2,musicldm,mustango]']

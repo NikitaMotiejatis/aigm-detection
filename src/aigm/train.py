@@ -100,7 +100,9 @@ def make_loader(dataset, batch_size: int, workers: int, device: torch.device, se
     generator = torch.Generator().manual_seed(seed)
     return DataLoader(
         dataset, batch_size=batch_size, sampler=sampler, num_workers=workers,
-        pin_memory=device.type == "cuda", persistent_workers=workers > 0,
+        # no pinned memory: WSL 2 limits page-locked host RAM, and two runs sharing the GPU
+        # (slots: 2) ran out of it (cuMemHostAlloc). The copy it speeds up is a few ms per batch.
+        pin_memory=False, persistent_workers=workers > 0,
         worker_init_fn=_seed_worker, generator=generator,
         drop_last=sampler is not None and len(dataset) % batch_size == 1,  # BatchNorm needs 2
     )  # fmt: skip
@@ -159,7 +161,11 @@ def train(cfg: DictConfig) -> str:
     tags = tracking.run_tags("train", device, cache_hash, train_files + val_files)
     tags["config_sha256"] = tracking.config_hash(cfg)
     tags["experiment_name"] = cfg.experiment
-    with mlflow.start_run(run_name=f"{cfg.model.name}-seed{cfg.seed}", tags=tags) as run, \
+    name = f"{cfg.model.name}-seed{cfg.seed}"
+    if generators is not None:  # E2: which generators the model saw
+        tags["train_generators"] = ",".join(generators)
+        name += "-" + "+".join(generators)
+    with mlflow.start_run(run_name=name, tags=tags) as run, \
             tempfile.TemporaryDirectory() as tmp:  # fmt: skip
         container = OmegaConf.to_container(cfg, resolve=True)
         mlflow.log_params(tracking.flatten(container))
