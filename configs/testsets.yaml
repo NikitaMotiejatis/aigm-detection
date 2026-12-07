@@ -48,5 +48,12 @@ fmc_test_nolowpass:
   splits: [splits/fmc_test.csv]
   sources: [fakemusiccaps, musiccaps]
   perturbation: {fakemusiccaps: nolowpass_generated, musiccaps: nolowpass_real}
+# The same, with the generated clips also resampled through 44.1 kHz; flip rates against
+# fmc_test_nolowpass show how many generated clips the resampling alone turns "real".
+fmc_test_nolowpass_resampled:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: nolowpass_generated_resampled, musiccaps: nolowpass_real}
+  baseline: fmc_test_nolowpass
 smoke_val: {splits: [splits/val.csv], sources: [synthetic]}
 smoke_test: {splits: [splits/test.csv], sources: [synthetic]}

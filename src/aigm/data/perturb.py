@@ -8,7 +8,9 @@ The codec transform starts from the raw file, not from the cached clip, so that 
 clip goes the same way as a real one: codec round trip, then the conversion of `prepare`
 (mono, 16 kHz, the common low-pass, RMS level, 16 bit), cut at the cached clip's offset.
 The `nolowpass` transform is that conversion without codec and without the low-pass: the clips
-as upstream MusicDET sees them, for the E3 diagnostic of what the 7-8 kHz band contributes.
+as upstream MusicDET sees them, for the E3 diagnostic of what the 7-8 kHz band contributes. With
+`resample_via_hz` the audio is first resampled to that rate, so that clips delivered at 16 kHz
+take the same soxr path down to 16 kHz as the real clips (44.1 kHz).
 """
 
 from __future__ import annotations
@@ -44,10 +46,13 @@ def choose_codec(codecs: list[str], seed: int, track_id: str) -> str:
 
 
 def codec_clips(path: Path, offsets: list[float], codec: str | None, bitrate: str,
-                audio: DictConfig) -> np.ndarray:  # fmt: skip
-    """Round trip one raw file through a codec (None: no codec) and convert the clips at
-    `offsets` (seconds)."""
+                audio: DictConfig, via_hz: int | None = None) -> np.ndarray:  # fmt: skip
+    """Round trip one raw file through a codec (None: no codec), or first through a resampling
+    to `via_hz`, and convert the clips at `offsets` (seconds)."""
     data, rate = decode(path)
+    if via_hz:
+        data = resample(to_mono(data), rate, via_hz, audio.resample_quality)[:, None]
+        rate = via_hz
     if codec is not None:
         data, rate = roundtrip(data, rate, codec, bitrate, audio.resample_quality)
     x = resample(to_mono(data), rate, audio.sample_rate, audio.resample_quality)
@@ -59,13 +64,14 @@ def codec_clips(path: Path, offsets: list[float], codec: str | None, bitrate: st
 _worker: dict = {}
 
 
-def _init_worker(raw: str, audio: dict, bitrate: str) -> None:
-    _worker.update(raw=Path(raw), audio=OmegaConf.create(audio), bitrate=bitrate)
+def _init_worker(raw: str, audio: dict, bitrate: str, via_hz: int | None = None) -> None:
+    _worker.update(raw=Path(raw), audio=OmegaConf.create(audio), bitrate=bitrate, via_hz=via_hz)
 
 
 def _job(item: tuple[str, list[float], str]) -> np.ndarray:
     path, offsets, codec = item
-    return codec_clips(_worker["raw"] / path, offsets, codec, _worker["bitrate"], _worker["audio"])
+    return codec_clips(_worker["raw"] / path, offsets, codec, _worker["bitrate"], _worker["audio"],
+                       _worker["via_hz"])  # fmt: skip
 
 
 def selected_clips(processed: Path, source: str, split_files: list[Path]) -> pd.DataFrame:
@@ -82,6 +88,9 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
     """Build the perturbed set `name` described by `spec` (an entry of perturbations.yaml)."""
     if spec.transform not in ("codec", "nolowpass"):
         raise ValueError(f"unknown transform '{spec.transform}'")
+    via_hz = spec.get("resample_via_hz")
+    if via_hz and spec.transform != "nolowpass":
+        raise ValueError("resample_via_hz is only for the nolowpass transform")
     raw, processed = Path(cfg.raw_dir), Path(cfg.processed_dir)
     target = Path(cfg.perturbed_dir) / name
     if target.exists():
@@ -101,7 +110,8 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
         audio["lowpass"] = None
     counts = {}
     ctx = multiprocessing.get_context("spawn")
-    with ctx.Pool(workers or os.cpu_count(), _init_worker, (str(raw), audio, bitrate)) as pool:
+    init = (str(raw), audio, bitrate, via_hz)
+    with ctx.Pool(workers or os.cpu_count(), _init_worker, init) as pool:
         for source in spec.sources:
             index = selected_clips(processed, source, split_files)
             if index.empty:

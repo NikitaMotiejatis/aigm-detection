@@ -152,3 +152,22 @@ def test_nolowpass_set_keeps_the_top_band(cache, tmp_path):
     a, b = before[0][0].numpy(), after[0][0].numpy()
     assert band_energy(b, 7500, 8000) > 1000 * band_energy(a, 7500, 8000)
     assert np.corrcoef(a, b)[0, 1] > 0.9  # the rest is the same conversion
+
+
+def test_resampling_via_44k_shapes_the_top_band_like_a_real_clip(cache, tmp_path):
+    split = str(Path(cache.splits.dir) / "fmc_test.csv")
+    cfg = OmegaConf.merge(cache, {"perturbed_dir": str(tmp_path)})
+    for name, via in (("direct", None), ("via", 44100)):
+        spec = {"transform": "nolowpass", "sources": ["fakemusiccaps"], "splits": [split]}
+        perturb(name, OmegaConf.create(spec | ({"resample_via_hz": via} if via else {})), cfg,
+                workers=2)  # fmt: skip
+    direct, via = (ClipDataset(split, cache.processed_dir, ["fakemusiccaps"],
+                               source_dirs={"fakemusiccaps": tmp_path / n})[0][0].numpy()
+                   for n in ("direct", "via"))  # fmt: skip
+    assert np.corrcoef(direct, via)[0, 1] > 0.99  # the music is the same
+    # soxr's downsampling filter removes the last few hundred Hz below Nyquist
+    assert band_energy(via, 7900, 8000) < 0.01 * band_energy(direct, 7900, 8000)
+    with pytest.raises(ValueError, match="only for the nolowpass"):
+        perturb("bad", OmegaConf.create({"transform": "codec", "codecs": ["aac"], "bitrate": "128k",
+                                         "resample_via_hz": 44100, "sources": ["fakemusiccaps"],
+                                         "splits": [split]}), cfg)  # fmt: skip
