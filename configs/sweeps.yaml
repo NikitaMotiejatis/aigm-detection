@@ -71,3 +71,31 @@ e2_leave_one_out:       # 5 held-out generators x 3 models x 3 seeds = 45 runs
     - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[MusicGen_medium,audioldm2,mustango,stable_audio_open]']
     - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[MusicGen_medium,audioldm2,musicldm,stable_audio_open]']
     - [model.name=smallcnn, model.pretrained=false, 'data.train_generators=[MusicGen_medium,audioldm2,musicldm,mustango]']
+
+e3_musicdet_zeroshot_musiccaps:   # E3 (a); seed 0 is the reproduction check
+  config: configs/e3_musicdet_zeroshot_musiccaps.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - []
+
+e3_musicdet_zeroshot_fma:         # E3 (b)
+  config: configs/e3_musicdet_zeroshot_fma.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - []
+
+e3_musicdet_classcond:            # E3 (c)
+  config: configs/e3_musicdet_classcond.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - []
+
+e3_musicdet_nolowpass:            # E3 diagnostic: (a) without the low-pass, full band
+  config: configs/e3_musicdet_nolowpass.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - []

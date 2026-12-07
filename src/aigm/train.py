@@ -21,7 +21,7 @@ from aigm import tracking
 from aigm.data.dataset import ClipDataset, balanced_sampler
 from aigm.data.synthetic import ensure_cache
 from aigm.metrics import average_per_track, summarise
-from aigm.models import build_model, detection_score
+from aigm.models import build_model, is_flow, score
 
 
 @dataclass
@@ -114,14 +114,26 @@ def predict(model: nn.Module, loader: DataLoader, device: torch.device, amp: boo
     scores = []
     for wave, *_ in loader:
         with torch.autocast(device.type, enabled=amp and device.type == "cuda"):
-            logits = model(wave.to(device, non_blocking=True))
-        scores.append(detection_score(logits).float().cpu().numpy())
+            scores.append(score(model, wave.to(device, non_blocking=True)).float().cpu().numpy())
     return np.concatenate(scores).astype(np.float64)
 
 
 def clip_scores(dataset: ClipDataset, scores: np.ndarray):
     columns = ["clip_id", "track_id", "group_id", "generator", "label"]
     return dataset.table[columns].assign(score=scores)
+
+
+def make_optimizer(model: nn.Module, t: DictConfig, steps: int):
+    """AdamW with a cosine schedule (E1, E2, E7), or upstream MusicDET's Adam with L2 weight
+    decay and a constant rate (its step decay starts after epoch 10)."""
+    name = t.get("optimizer", "adamw")
+    if name not in ("adamw", "adam"):
+        raise ValueError(f"unknown optimizer '{name}'")
+    kind = torch.optim.AdamW if name == "adamw" else torch.optim.Adam
+    optimizer = kind(model.parameters(), lr=t.lr, weight_decay=t.weight_decay)
+    if t.get("schedule", "cosine") == "constant":
+        return optimizer, torch.optim.lr_scheduler.LambdaLR(optimizer, lambda _: 1.0)
+    return optimizer, torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=steps)
 
 
 def train(cfg: DictConfig) -> str:
@@ -137,7 +149,10 @@ def train(cfg: DictConfig) -> str:
     dirs, cache_hash = resolve_sources(paths, sources, cfg.data.get("perturbation"))
     labels = label_map(cfg.data)
 
-    train_set = ClipDataset(train_files, paths.processed, sources, generators, train=True,
+    # E3 zero-shot: train on real clips only; validation still has both classes for the EER
+    real_only = bool(cfg.data.get("train_real_only", False))
+    train_set = ClipDataset(train_files, paths.processed, sources,
+                            [] if real_only else generators, train=True,
                             gain_db=float(cfg.data.gain_db), source_dirs=dirs,
                             label_by_source=labels)  # fmt: skip
     val_set = ClipDataset(val_files, paths.processed, sources, generators, source_dirs=dirs,
@@ -149,10 +164,9 @@ def train(cfg: DictConfig) -> str:
     val_loader = make_loader(val_set, t.eval_batch_size, workers, device, cfg.seed)
 
     model = build_model(cfg).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=t.lr, weight_decay=t.weight_decay)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer, T_max=int(t.epochs) * len(train_loader)
-    )
+    flow = is_flow(model)
+    optimizer, scheduler = make_optimizer(model, t, int(t.epochs) * len(train_loader))
+    grad_clip = t.get("grad_clip")
     use_amp = bool(t.amp) and device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     criterion = nn.CrossEntropyLoss()
@@ -162,6 +176,8 @@ def train(cfg: DictConfig) -> str:
     tags["config_sha256"] = tracking.config_hash(cfg)
     tags["experiment_name"] = cfg.experiment
     name = f"{cfg.model.name}-seed{cfg.seed}"
+    if real_only:
+        tags["train_real_only"] = "true"
     if generators is not None:  # E2: which generators the model saw
         tags["train_generators"] = ",".join(generators)
         name += "-" + "+".join(generators)
@@ -182,10 +198,14 @@ def train(cfg: DictConfig) -> str:
                 labels = labels.to(device, non_blocking=True)
                 optimizer.zero_grad(set_to_none=True)
                 with torch.autocast(device.type, enabled=use_amp):
-                    loss = criterion(model(wave), labels)
+                    # MusicDET: NLL under the prior of each clip's class (only real if zero-shot)
+                    loss = model(wave, labels).mean() if flow else criterion(model(wave), labels)
                 if not torch.isfinite(loss):
                     raise FloatingPointError(f"loss is {loss.item()} in epoch {epoch}")
                 scaler.scale(loss).backward()
+                if grad_clip:
+                    scaler.unscale_(optimizer)
+                    nn.utils.clip_grad_norm_(model.parameters(), float(grad_clip))
                 scaler.step(optimizer)
                 scaler.update()
                 scheduler.step()
@@ -194,9 +214,12 @@ def train(cfg: DictConfig) -> str:
             frame = clip_scores(val_set, predict(model, val_loader, device, use_amp))
             tracks = average_per_track(frame)
             val = summarise(tracks["label"], tracks["score"])
-            logits = torch.tensor(tracks["score"].to_numpy())
-            targets = torch.tensor(tracks["label"].to_numpy(), dtype=torch.float64)
-            val_loss = nn.functional.binary_cross_entropy_with_logits(logits, targets).item()
+            if flow:  # mean NLL of the real clips: chooses the epoch without seeing generated ones
+                val_loss = float(tracks.loc[tracks["label"] == 0, "score"].mean())
+            else:
+                logits = torch.tensor(tracks["score"].to_numpy())
+                targets = torch.tensor(tracks["label"].to_numpy(), dtype=torch.float64)
+                val_loss = nn.functional.binary_cross_entropy_with_logits(logits, targets).item()
             tracking.log_finite(
                 {"train_loss": total / len(train_loader), "val_loss": val_loss,
                  "val_eer": val["eer"], "val_auc": val["auc"],
@@ -206,7 +229,8 @@ def train(cfg: DictConfig) -> str:
             print(f"epoch {epoch}/{t.epochs}: train loss {total / len(train_loader):.4f}, "
                   f"val EER {val['eer']:.4f}, val AUC {val['auc']:.4f}", flush=True)  # fmt: skip
 
-            key = (val["eer"], val_loss)  # many epochs can reach EER 0; the loss breaks the tie
+            # many epochs can reach EER 0; the loss breaks the tie. MusicDET: the loss alone.
+            key = (val_loss,) if flow else (val["eer"], val_loss)
             if key < best_key:
                 best_key, best, stale = key, {"epoch": epoch, "frame": frame, "val": val}, 0
                 torch.save({"state_dict": model.state_dict(), "config": container, "epoch": epoch,

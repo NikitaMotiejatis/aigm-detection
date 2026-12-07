@@ -1,0 +1,45 @@
+# E3 diagnostic: E3 (a) as upstream sees the audio, i.e. without our common 7.2 kHz low-pass and
+# with all spectrogram bins up to 8 kHz. Needs `aigm perturb nolowpass_real` and
+# `aigm perturb nolowpass_generated` first; test with --testset fmc_test_nolowpass. If this
+# reaches the published zero-shot EER while E3 (a) does not, MusicDET's zero-shot result depends
+# on the 7.3-8 kHz band, where the resampling fingerprint differs by class (decision 2).
+experiment: e3_musicdet_nolowpass
+seed: 0
+device: auto
+processed_dir: ${oc.env:PROCESSED_DIR,data/processed}
+manifest: splits/CACHE.sha256
+
+data:
+  root: .
+  train: [splits/fmc_train.csv]
+  val: [splits/fmc_val.csv]
+  sources: [fakemusiccaps, musiccaps]
+  train_real_only: true
+  train_generators: null
+  perturbation: {fakemusiccaps: nolowpass_generated, musiccaps: nolowpass_real}
+  gain_db: 0                   # each 4 s crop is scaled to RMS 1 inside the model anyway
+  num_workers: 6
+
+model:
+  name: musicdet               # spec-nf with the settings of upstream build_model
+  k: 2                         # flow steps per band
+  global_k: 1                  # flow steps over the joined bands
+  hidden: 256
+  radius: 5.0                  # prior N(+R, I) real, N(-R, I) generated
+  eval_windows: 1              # 1 = centre 4 s crop, as upstream test.py
+  f_max_hz: null               # all 257 bins up to 8 kHz, as upstream
+
+train:                         # upstream train.py: Adam, L2 5e-4, lr 5e-4 constant, clip 100
+  optimizer: adam
+  schedule: constant
+  epochs: 10
+  batch_size: 64
+  eval_batch_size: 64
+  lr: 0.0005
+  weight_decay: 0.0005
+  grad_clip: 100
+  patience: 10                 # upstream has no early stopping
+  amp: false                   # the flow runs in float32
+
+eval:
+  n_boot: 1000

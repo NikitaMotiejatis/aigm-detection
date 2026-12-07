@@ -38,5 +38,22 @@ musiccaps_vs_fma:
   splits: [splits/fmc_test.csv, splits/fma_test.csv]
   sources: [musiccaps, fma_small]
   label_by_source: {fma_small: 1}
+# E3 (b): FakeMusicCaps generated against FMA real, the real set the zero-shot FMA model knows.
+fmc_test_fma_real:
+  splits: [splits/fmc_test.csv, splits/fma_test.csv]
+  sources: [fakemusiccaps, fma_small]
+# E3 diagnostic: fmc_test without the common low-pass (aigm perturb nolowpass_real and
+# nolowpass_generated). Only for models trained on the same unfiltered clips.
+fmc_test_nolowpass:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: nolowpass_generated, musiccaps: nolowpass_real}
+# The same, with the generated clips also resampled through 44.1 kHz; flip rates against
+# fmc_test_nolowpass show how many generated clips the resampling alone turns "real".
+fmc_test_nolowpass_resampled:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: nolowpass_generated_resampled, musiccaps: nolowpass_real}
+  baseline: fmc_test_nolowpass
 smoke_val: {splits: [splits/val.csv], sources: [synthetic]}
 smoke_test: {splits: [splits/test.csv], sources: [synthetic]}

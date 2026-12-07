@@ -78,6 +78,22 @@ def test_register_keeps_version_when_best_run_is_unchanged(store):
     assert first["smallcnn-test"] == (store.info.run_id, "1")
 
 
+def test_register_by_unseen_val_eer_needs_and_uses_fmc_val_evals(store):
+    with pytest.raises(ValueError, match="no fmc_val evaluation"):
+        tracking.register_best("smoke", "test", by="unseen_val_eer")
+    client = mlflow.MlflowClient()
+    experiment = client.get_experiment_by_name("smoke").experiment_id
+    for dirty, eers in (("false", [0.0, 0.2, 0.4]), ("true", [0.0, 0.0, 0.0])):
+        run = client.create_run(experiment, tags={
+            "kind": "eval", "testset": "fmc_val", "dirty": dirty, "train_generators": "a",
+            "eval_of": store.info.run_id})  # fmt: skip
+        for generator, value in zip("abc", eers, strict=True):
+            client.log_metric(run.info.run_id, f"{generator}/eer", value)
+    assert tracking.unseen_val_eer(client, experiment) == {store.info.run_id: pytest.approx(0.3)}
+    chosen = tracking.register_best("smoke", "test", by="unseen_val_eer")
+    assert chosen["smallcnn-test"][0] == store.info.run_id
+
+
 def test_queue_skips_finished_clean_runs_only(store, capsys):
     submit = load_submit()
     sweeps = Path("sweeps.yaml")

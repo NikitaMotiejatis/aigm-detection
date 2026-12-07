@@ -23,3 +23,23 @@ codec_mixed:    # E7 part 2: generated training and validation clips, AAC or Opu
   bitrate: 128k
   splits: [splits/fmc_train.csv, splits/fmc_val.csv]
   sources: [fakemusiccaps]
+# E3 diagnostic: the clips without the common 7.2 kHz low-pass (and without codec), as upstream
+# MusicDET sees them. Real: everything the zero-shot MusicCaps model trains, validates and is
+# tested on; generated: validation and test only. Against decision 2 on purpose, for one
+# diagnostic: the 7.3-8 kHz band carries the resampling fingerprint that differs by class.
+nolowpass_real:
+  transform: nolowpass
+  splits: [splits/fmc_train.csv, splits/fmc_val.csv, splits/fmc_test.csv]
+  sources: [musiccaps]
+nolowpass_generated:
+  transform: nolowpass
+  splits: [splits/fmc_val.csv, splits/fmc_test.csv]
+  sources: [fakemusiccaps]
+# E3 diagnostic, step 2: generated test clips without the low-pass, but resampled 16 -> 44.1 ->
+# 16 kHz by soxr, so that their top band passes the same downsampling filter as the real clips'
+# (MusicCaps is 44.1 kHz). Scored by the e3_musicdet_nolowpass models only, no retraining.
+nolowpass_generated_resampled:
+  transform: nolowpass
+  resample_via_hz: 44100
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps]

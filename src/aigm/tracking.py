@@ -247,22 +247,52 @@ def finished_train_runs(experiment: str) -> list[str]:
     return [run.info.run_id for run in runs]
 
 
-def register_best(experiment: str, suffix: str) -> dict[str, tuple[str, str]]:
-    """Register the best clean run per model as `<model>-<suffix>`, by validation EER."""
+def unseen_val_eer(client: MlflowClient, experiment_id: str) -> dict[str, float]:
+    """Per training run: mean EER on `fmc_val` over the generators it was not trained on (E2).
+
+    Needs `aigm eval --runs-of <experiment> --testset fmc_val` first.
+    """
+    query = "tags.kind = 'eval' and tags.testset = 'fmc_val' and tags.dirty = 'false'"
+    found: dict[str, float] = {}
+    for run in client.search_runs([experiment_id], query, order_by=["attributes.start_time ASC"]):
+        seen = set(run.data.tags.get("train_generators", "").split(","))
+        unseen = [v for k, v in run.data.metrics.items()
+                  if k.endswith("/eer") and k.split("/")[0] not in seen]  # fmt: skip
+        if unseen:  # the newest evaluation of a run wins
+            found[run.data.tags["eval_of"]] = sum(unseen) / len(unseen)
+    return found
+
+
+def register_best(experiment: str, suffix: str, by: str = "val_eer") -> dict[str, tuple[str, str]]:
+    """Register the best clean run per model as `<model>-<suffix>`.
+
+    by="val_eer": lowest validation EER. by="unseen_val_eer": lowest mean validation EER on the
+    generators the run was not trained on (E2 models for E4); every run needs an fmc_val eval.
+    """
     client = MlflowClient()
     found = client.get_experiment_by_name(experiment)
     if found is None:
         raise ValueError(f"no experiment '{experiment}'")
     query = "tags.kind = 'train' and tags.dirty = 'false' and attributes.status = 'FINISHED'"
+    runs = [r for r in client.search_runs([found.experiment_id], query, max_results=5000)
+            if "best_val_eer" in r.data.metrics]  # fmt: skip
+    if by == "val_eer":
+        score = {r.info.run_id: r.data.metrics["best_val_eer"] for r in runs}
+    elif by == "unseen_val_eer":
+        score = unseen_val_eer(client, found.experiment_id)
+        missing = [r.info.run_id[:8] for r in runs if r.info.run_id not in score]
+        if missing:
+            raise ValueError(f"{len(missing)} runs have no fmc_val evaluation on unseen "
+                             f"generators, e.g. {missing[0]}; run `aigm eval --runs-of "
+                             f"{experiment} --testset fmc_val` first")  # fmt: skip
+    else:
+        raise ValueError(f"unknown selection '{by}'")
     best: dict[str, object] = {}
-    for run in client.search_runs([found.experiment_id], query):
-        if "best_val_eer" not in run.data.metrics:
-            continue
+    for run in runs:
         family = run.data.params["model.name"]
-        key = (run.data.metrics["best_val_eer"], run.info.start_time)
         current = best.get(family)
-        if current is None or key < (current.data.metrics["best_val_eer"],
-                                     current.info.start_time):  # fmt: skip
+        key = (score[run.info.run_id], run.info.start_time)
+        if current is None or key < (score[current.info.run_id], current.info.start_time):
             best[family] = run
     registered = {}
     for family, run in sorted(best.items()):
