@@ -55,5 +55,12 @@ fmc_test_nolowpass_resampled:
   sources: [fakemusiccaps, musiccaps]
   perturbation: {fakemusiccaps: nolowpass_generated_resampled, musiccaps: nolowpass_real}
   baseline: fmc_test_nolowpass
+# E1 band check: fmc_test with the 6.5 kHz low-pass (aigm perturb lowpass6500). For the
+# e1_lowpass6500 models; E1 models scored on it show what they lose from the 6.3-7 kHz band.
+fmc_test_lowpass6500:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: lowpass6500, musiccaps: lowpass6500}
+  baseline: fmc_test
 smoke_val: {splits: [splits/val.csv], sources: [synthetic]}
 smoke_test: {splits: [splits/test.csv], sources: [synthetic]}

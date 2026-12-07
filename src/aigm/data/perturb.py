@@ -11,6 +11,10 @@ The `nolowpass` transform is that conversion without codec and without the low-p
 as upstream MusicDET sees them, for the E3 diagnostic of what the 7-8 kHz band contributes. With
 `resample_via_hz` the audio is first resampled to that rate, so that clips delivered at 16 kHz
 take the same soxr path down to 16 kHz as the real clips (44.1 kHz).
+The `lowpass` transform starts from the cached clip instead, and only narrows the band: a second
+FIR with lower edges, then the RMS level and 16 bit again. The cache's filter is flat to 7 kHz,
+so the result equals filtering the raw audio at the lower edges, up to one more 16-bit rounding.
+It needs no raw files and runs on either machine (E1 band check).
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ from omegaconf import DictConfig, OmegaConf
 from aigm.audio.codecs import roundtrip
 from aigm.audio.io import decode, ffmpeg_version
 from aigm.audio.resample import resample, to_mono
-from aigm.data.cache import read_index, write_manifest
+from aigm.data.cache import open_array, read_index, write_manifest
 from aigm.data.prepare import _git_commit, clip_samples, finish_clip
 
 MANIFEST_NAME = "CACHE.sha256"
@@ -64,14 +68,34 @@ def codec_clips(path: Path, offsets: list[float], codec: str | None, bitrate: st
 _worker: dict = {}
 
 
-def _init_worker(raw: str, audio: dict, bitrate: str, via_hz: int | None = None) -> None:
-    _worker.update(raw=Path(raw), audio=OmegaConf.create(audio), bitrate=bitrate, via_hz=via_hz)
+def _init_worker(raw: str, audio: dict, bitrate: str, via_hz: int | None = None,
+                 from_cache: bool = False) -> None:  # fmt: skip
+    """`raw` is the processed cache when `from_cache` (lowpass transform)."""
+    _worker.update(raw=Path(raw), audio=OmegaConf.create(audio), bitrate=bitrate, via_hz=via_hz,
+                   from_cache=from_cache)  # fmt: skip
 
 
 def _job(item: tuple[str, list[float], str]) -> np.ndarray:
     path, offsets, codec = item
+    if _worker["from_cache"]:  # lowpass transform: `path` is the source, `offsets` are rows
+        cached = open_array(_worker["raw"], path)
+        return np.stack([finish_clip(cached[int(r)].astype(np.float64) / 32768.0, _worker["audio"])
+                         for r in offsets])  # fmt: skip
     return codec_clips(_worker["raw"] / path, offsets, codec, _worker["bitrate"], _worker["audio"],
                        _worker["via_hz"])  # fmt: skip
+
+
+def narrower_lowpass(spec: DictConfig, audio: DictConfig) -> dict:
+    """The low-pass of a `lowpass` transform; refuses edges that the cache has already removed."""
+    cached = audio.lowpass
+    if cached is None or spec.passband_hz >= spec.stopband_hz:
+        raise ValueError("the lowpass transform needs a cache with a low-pass "
+                         "and passband < stopband")  # fmt: skip
+    if spec.stopband_hz > cached.passband_hz:
+        raise ValueError(f"stopband {spec.stopband_hz} Hz is above the cache's flat band "
+                         f"({cached.passband_hz} Hz); the cache can only be narrowed")  # fmt: skip
+    return {"passband_hz": float(spec.passband_hz), "stopband_hz": float(spec.stopband_hz),
+            "attenuation_db": float(cached.attenuation_db)}  # fmt: skip
 
 
 def selected_clips(processed: Path, source: str, split_files: list[Path]) -> pd.DataFrame:
@@ -86,7 +110,7 @@ def selected_clips(processed: Path, source: str, split_files: list[Path]) -> pd.
 def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
             workers: int | None = None) -> dict:  # fmt: skip
     """Build the perturbed set `name` described by `spec` (an entry of perturbations.yaml)."""
-    if spec.transform not in ("codec", "nolowpass"):
+    if spec.transform not in ("codec", "nolowpass", "lowpass"):
         raise ValueError(f"unknown transform '{spec.transform}'")
     via_hz = spec.get("resample_via_hz")
     if via_hz and spec.transform != "nolowpass":
@@ -108,19 +132,26 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
     else:
         codecs, seed, bitrate = [None], 0, ""
         audio["lowpass"] = None
+    if spec.transform == "lowpass":
+        audio["lowpass"] = narrower_lowpass(spec, cfg.audio)
     counts = {}
     ctx = multiprocessing.get_context("spawn")
-    init = (str(raw), audio, bitrate, via_hz)
+    from_cache = spec.transform == "lowpass"  # workers read the processed cache, not raw files
+    init = (str(processed if from_cache else raw), audio, bitrate, via_hz, from_cache)
     with ctx.Pool(workers or os.cpu_count(), _init_worker, init) as pool:
         for source in spec.sources:
             index = selected_clips(processed, source, split_files)
             if index.empty:
                 raise ValueError(f"no clips of '{source}' in {[str(f) for f in split_files]}")
-            files = index.groupby("path", sort=False)
-            jobs = [(path, part["offset_s"].tolist(),
-                     choose_codec(codecs, seed, part["track_id"].iloc[0]))
-                    for path, part in files]  # fmt: skip
-            rows = []
+            if from_cache:  # chunks of 256 cached rows, in index order
+                files = index.groupby(index.index // 256, sort=True)
+                jobs = [(source, part["row"].tolist(), None) for _, part in files]
+            else:
+                files = index.groupby("path", sort=False)
+                jobs = [(path, part["offset_s"].tolist(),
+                         choose_codec(codecs, seed, part["track_id"].iloc[0]))
+                        for path, part in files]  # fmt: skip
+            rows, unit = [], "chunks of 256 clips" if from_cache else "files"
             with open(partial / f"{source}.i16", "wb") as out:
                 for i, ((_, part), clips, job) in enumerate(
                     zip(files, pool.imap(_job, jobs, chunksize=4), jobs, strict=True), 1
@@ -129,7 +160,7 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
                     for _, row in part.iterrows():
                         rows.append({**row.to_dict(), "row": len(rows), "codec": job[2]})
                     if i % 2000 == 0 or i == len(jobs):
-                        print(f"{name}/{source}: {i}/{len(jobs)} files", flush=True)
+                        print(f"{name}/{source}: {i}/{len(jobs)} {unit}", flush=True)
             pd.DataFrame(rows).to_csv(partial / f"{source}.index.csv", index=False)
             meta = {
                 "source": source, "clips": len(rows), "clip_samples": clip_samples(cfg.audio),
