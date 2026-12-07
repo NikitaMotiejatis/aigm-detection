@@ -16,6 +16,13 @@ e1_indomain:
     - [model.name=mobilenet_v2]
     - [model.name=smallcnn, model.pretrained=false]
 
+e1_lowpass6500:         # E1 band check; needs `aigm perturb lowpass6500` first
+  config: configs/e1_lowpass6500.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - [model.name=resnet18]
+
 e7_codec_matched:       # needs `aigm perturb codec_mixed` first
   config: configs/e7_codec_matched.yaml
   seeds: [0, 1, 2]

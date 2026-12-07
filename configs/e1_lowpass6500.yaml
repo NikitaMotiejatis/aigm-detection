@@ -1,0 +1,45 @@
+# E1 band check: E1 with the band cut at 6.5 kHz instead of the common 7.2 kHz (-6 dB points).
+# Answers whether the E1 result depends on where the cut sits. Build the clips first with
+# `aigm perturb lowpass6500`; test with --testset fmc_test_lowpass6500. Everything else is E1,
+# except that the mel features stop at the new flat band (6.3 kHz).
+experiment: e1_lowpass6500
+seed: 0
+device: auto
+processed_dir: ${oc.env:PROCESSED_DIR,data/processed}
+manifest: splits/CACHE.sha256
+
+data:
+  root: .
+  train: [splits/fmc_train.csv]
+  val: [splits/fmc_val.csv]
+  sources: [fakemusiccaps, musiccaps]
+  train_generators: null       # null = all five
+  perturbation: {fakemusiccaps: lowpass6500, musiccaps: lowpass6500}
+  gain_db: 6
+  num_workers: 6
+
+model:
+  name: resnet18               # resnet18 | mobilenet_v2 | smallcnn
+  pretrained: true
+
+frontend:
+  sample_rate: 16000
+  n_fft: 2048
+  hop_length: 512
+  n_mels: 128
+  f_min: 20
+  f_max: 6300
+  top_db: 80
+  size: 224
+
+train:
+  epochs: 10
+  batch_size: 64
+  eval_batch_size: 64          # also has to fit in the 8 GB of machine B
+  lr: 0.001
+  weight_decay: 0.01
+  patience: 3                  # epochs without a better validation EER
+  amp: true
+
+eval:
+  n_boot: 1000

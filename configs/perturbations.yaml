@@ -43,3 +43,13 @@ nolowpass_generated_resampled:
   resample_via_hz: 44100
   splits: [splits/fmc_test.csv]
   sources: [fakemusiccaps]
+# E1 band check: the whole FakeMusicCaps + MusicCaps split narrowed from the common 7.2 kHz
+# low-pass to 6.5 kHz (-6 dB point; flat to 6.3, full attenuation from 6.7 kHz, the same 400 Hz
+# transition). Built from the processed cache, so it runs on either machine. If E1 trained on
+# this set gives about the EER of E1, the result does not depend on where the cut sits.
+lowpass6500:
+  transform: lowpass
+  passband_hz: 6300
+  stopband_hz: 6700
+  splits: [splits/fmc_train.csv, splits/fmc_val.csv, splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]

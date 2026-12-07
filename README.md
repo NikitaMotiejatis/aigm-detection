@@ -205,6 +205,21 @@ uv run aigm sync                                 # upload results waiting in out
 unreachable, the result stays there until `aigm sync`, and models already in `models/` remain
 usable. Uploading the same entry twice creates one run.
 
+### Band check for E1 (6.5 kHz low-pass)
+
+```bash
+uv run aigm perturb lowpass6500        # E1 train, val and test clips cut at 6.5 kHz; either machine
+make submit EXP=e1_lowpass6500         # ResNet18, 3 seeds, mel features up to 6.3 kHz
+uv run aigm eval --runs-of e1_lowpass6500 --testset fmc_test_lowpass6500
+uv run aigm eval --runs-of e1_indomain --testset fmc_test_lowpass6500   # E1 models on the narrower band
+```
+
+The common low-pass of the cache has its -6 dB point at 7.2 kHz. This check repeats E1 with the
+band cut at 6.5 kHz (flat to 6.3, fully attenuated from 6.7 kHz). If the EER barely changes, the
+E1 result does not depend on where the cut sits. The `lowpass` transform starts from the
+processed cache, not from `data/raw/`: the cache's filter is flat where the narrower one passes,
+so the result equals cutting the raw audio at 6.5 kHz, up to 16-bit rounding.
+
 ### Cross-generator generalisation (E2)
 
 ```bash
