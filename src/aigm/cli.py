@@ -91,6 +91,9 @@ def _eval(args: argparse.Namespace) -> int:
         tracking.pull()
         targets, missing = [], []
         for model in map(str, suite.models):  # the suite goes on while models are still missing
+            if model.startswith("run:"):  # a training run that is not in the registry (E2, E6)
+                targets.append((model.removeprefix("run:"), None))
+                continue
             try:
                 tracking.cached_model(model)
                 targets.append((None, model))
@@ -139,6 +142,40 @@ def _perturb(args: argparse.Namespace) -> int:
     for name in names:
         counts = perturb(name, specs[name], _config(args), force=args.force, workers=args.workers)
         print(f"{name}: " + ", ".join(f"{s} {n} clips" for s, n in counts.items()), flush=True)
+    return 0
+
+
+def _xai(args: argparse.Namespace) -> int:
+    from omegaconf import OmegaConf
+
+    cfg = OmegaConf.load(args.config)
+    models = args.model or list(cfg.models)
+    unknown = [m for m in models if m not in cfg.models]
+    if unknown:
+        print(f"not in {args.config}: {', '.join(unknown)}; have {', '.join(cfg.models)}")
+        return 1
+    if args.xai_command == "aggregate":
+        from aigm.xai.aggregate import aggregate
+
+        aggregate(cfg, Path(args.out), log=not args.no_log)
+        return 0
+    from aigm import tracking
+    from aigm.xai import pipeline
+
+    tracking.pull()
+    for key in models:
+        if args.xai_command == "select":
+            loaded = pipeline.load(key, cfg.models[key])
+            cases, used = pipeline.select_cases(cfg, loaded, args.testsets)
+            out = Path(args.out) / f"cases_{key}.csv"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            cases.to_csv(out, index=False)
+            sizes = cases.drop_duplicates("case_id").groupby(["group", "role"]).size()
+            print(f"== {key} (run {loaded.run_id[:8]}): {len(cases)} clips -> {out}")
+            print(sizes.to_string() if len(sizes) else "no cases")
+        else:
+            out = Path(args.out) / key if args.limit else None
+            pipeline.run_model(cfg, key, args.testsets, args.limit, out)
     return 0
 
 
@@ -243,6 +280,28 @@ def build_parser() -> argparse.ArgumentParser:
                    help="MLflow experiment for the results (default: that of the training run)")
     p.add_argument("overrides", nargs="*", metavar="key=value", help="config overrides")
     p.set_defaults(run=_eval)
+
+    xai = sub.add_parser("xai", help="E6 attribution analysis of failure cases")
+    xai_sub = xai.add_subparsers(dest="xai_command", metavar="<command>", required=True)
+    for name, help_text, out in (
+        ("select", "write the failure cases and controls per model (no GPU)", "outputs/e6"),
+        ("attribute", "attribution maps and deletion test per model, logged to MLflow",
+         "outputs/e6-trial"),
+        ("aggregate", "statistics, band removal and figures over the attribution runs",
+         "results/e6"),
+    ):  # fmt: skip
+        p = xai_sub.add_parser(name, help=help_text)
+        p.add_argument("--config", default="configs/e6_attribution.yaml")
+        p.add_argument("--model", action="append", help="model key of the config; repeat")
+        p.add_argument("--testsets", default="configs/testsets.yaml")
+        p.add_argument("--out", default=out)
+        if name == "attribute":
+            p.add_argument("--limit", type=int, default=None,
+                           help="timing trial: attribute this many clips, write to --out, "
+                                "log nothing")  # fmt: skip
+        if name == "aggregate":
+            p.add_argument("--no-log", action="store_true", help="write files only")
+        p.set_defaults(run=_xai)
 
     p = sub.add_parser("pull", help="cache the current registry models locally")
     p.set_defaults(run=_pull)

@@ -95,3 +95,17 @@ e5_noise_10db: {<<: *e5, effect: {kind: noise, snr_db: 10, seed: 0}}
 e5_mp3_64k: {<<: *e5, effect: {kind: codec, codec: mp3, bitrate: 64k}}
 e5_aac_64k: {<<: *e5, effect: {kind: codec, codec: aac, bitrate: 64k}}
 e5_opus_64k: {<<: *e5, effect: {kind: codec, codec: opus, bitrate: 64k}}
+# E6 step 7, band removal: the E1-E3 test split with one band of the attribution analysis removed
+# from both classes (Butterworth order 8, zero phase), then converted as `prepare` does. Built
+# from the cache, either machine. 0-250 Hz is a high-pass at 250 Hz, 6-7 kHz a low-pass at 6 kHz.
+e6_bandstop_0_250: &e6
+  transform: effect
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  effect: {kind: bandstop, low_hz: 0, high_hz: 250}
+e6_bandstop_250_500: {<<: *e6, effect: {kind: bandstop, low_hz: 250, high_hz: 500}}
+e6_bandstop_500_1k: {<<: *e6, effect: {kind: bandstop, low_hz: 500, high_hz: 1000}}
+e6_bandstop_1k_2k: {<<: *e6, effect: {kind: bandstop, low_hz: 1000, high_hz: 2000}}
+e6_bandstop_2k_4k: {<<: *e6, effect: {kind: bandstop, low_hz: 2000, high_hz: 4000}}
+e6_bandstop_4k_6k: {<<: *e6, effect: {kind: bandstop, low_hz: 4000, high_hz: 6000}}
+e6_bandstop_6k_7k: {<<: *e6, effect: {kind: bandstop, low_hz: 6000, high_hz: null}}

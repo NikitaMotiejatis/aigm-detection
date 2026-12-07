@@ -1,0 +1,63 @@
+# E6: attribution analysis of failure cases (PLAN.md E6). `aigm xai select | attribute |
+# aggregate --config configs/e6_attribution.yaml`. Cases come from the stored per-clip scores of
+# earlier evaluations (the newest clean `eval` run of the model on the named test set).
+experiment: e6_attribution
+seed: 0
+max_per_group: 200            # failures per group; the same number of matched controls
+examples_per_group: 3         # failures (and their controls) whose full maps are kept
+exclude_experiments: [e4_echoes_old]
+
+# `registry`: a registry model (pulled into models/); `run`: a training run id.
+models:
+  resnet18-fmc: {registry: resnet18-fmc}               # E1, best seed
+  resnet18-fmc-codec: {registry: resnet18-fmc-codec}   # E7 part 2
+  resnet18-1gen-MusicGen_medium: {run: a69aeb7a8de64916945c41baa6122102}  # E2, seed 0
+  resnet18-1gen-audioldm2: {run: 668aedbbb7c543bd827ee7cf85150998}
+  resnet18-1gen-musicldm: {run: 90ace9a2060246df95fa5a8fe8dad7bb}
+  resnet18-1gen-mustango: {run: 4d5a7976cdf24c79945b45f558c9b497}
+  resnet18-1gen-stable_audio_open: {run: 7dbdcfef35384c1699a515dc93fdc4cb}
+
+# Failure groups. A group is skipped for a model that has no evaluation on its test set (E2
+# models have no Echoes or E5 evaluation) or no case of that kind (F1 needs unseen generators).
+#   unseen_generated   F1: generated clips of generators the model did not train on, called real
+#   generated_as_real  F2: generated tracks called real
+#   flip               F3: correct on the baseline test set, wrong after the manipulation; kept
+#                      as clean/perturbed pairs of the same clip
+#   real_as_generated  F4: real tracks called generated, from every listed test set
+# Controls: correctly decided tracks of the same class, source and generator, the same number.
+# Windowed tracks (Echoes, FMA) are decided on the mean window score; one window is analysed.
+groups:
+  F1: {kind: unseen_generated, testset: fmc_test}
+  F2: {kind: generated_as_real, testset: echoes}
+  F3_pitch_up1: {kind: flip, testset: e5_pitch_up1}       # 69 % of generated flip (ResNet18)
+  F3_noise_20db: {kind: flip, testset: e5_noise_20db}
+  F3_stretch_080: {kind: flip, testset: e5_stretch_080}   # Stable Audio Open's ending cut off
+  F3_stretch_110: {kind: flip, testset: e5_stretch_110}   # real clips padded with silence
+  F4: {kind: real_as_generated, testsets: [fmc_test, fma_test]}
+
+# On the 224 x 224 standardised log-mel input of the backbone (rows: 128 mel bands 20 Hz-7 kHz,
+# low to high; columns: 10 s). Target: the detection score, logit(generated) - logit(real).
+attribution:
+  batch_size: 32              # clips per step; also the gradient batch of IG (8 GB on B)
+  forward_batch: 256          # inputs per forward pass of occlusion and deletion
+  amp: true                   # mixed precision for those passes, as in evaluation; IG and Grad-CAM float32
+  ig_steps: 64
+  ig_max_steps: 256           # steps double while the convergence error exceeds the tolerance
+  ig_tolerance: 0.05
+  mean_spectrogram_clips: 512 # IG baseline: mean input over this many of the model's training clips
+  patch: [28, 23]             # 16 mel bands x 32 frames
+  patch_stride: [14, 11]      # half-overlapping
+  band_rows: 7                # whole-band occlusion: 4 mel bands over all time
+  segments: 10                # whole-segment occlusion: 1 s over all frequencies
+  # deletion test: the top fractions of 16 x 16 regions (about 9 mel bands x 0.7 s), ranked by
+  # mean attribution, set to 0; random deletion removes random regions of the same size
+  deletion_block: 16
+  deletion_fractions: [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5]
+  random_orders: 3
+
+aggregate:
+  bands_hz: [0, 250, 500, 1000, 2000, 4000, 6000, 7000]
+  n_boot: 1000
+  alpha: 0.05
+  figure_method: ig_mean      # method of the figures, if it passes the deletion test
+  bandstop_experiment: e6_bandstop

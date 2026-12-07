@@ -175,13 +175,19 @@ def run_checkpoint(run_id: str) -> Path:
 
 def write_outbox(experiment: str, run_name: str, tags: dict, params: dict, metrics: dict,
                  artifacts: dict[str, Path]) -> Path:  # fmt: skip
-    """Store a complete result; the final rename means an entry is never half written."""
+    """Store a complete result; the final rename means an entry is never half written.
+
+    `artifacts` maps an artifact folder to a file, or to a directory whose contents it receives.
+    """
     outbox_id = uuid.uuid4().hex
     root = outbox_dir()
     partial = root / f".{outbox_id}"
     for folder, path in artifacts.items():
         (partial / "artifacts" / folder).mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, partial / "artifacts" / folder / Path(path).name)
+        if Path(path).is_dir():
+            shutil.copytree(path, partial / "artifacts" / folder, dirs_exist_ok=True)
+        else:
+            shutil.copy2(path, partial / "artifacts" / folder / Path(path).name)
     partial.mkdir(parents=True, exist_ok=True)
     result = {"experiment": experiment, "run_name": run_name, "params": params,
               "tags": {**tags, "outbox_id": outbox_id},
