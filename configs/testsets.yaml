@@ -118,5 +118,17 @@ e5_noise_10db: {<<: *e5, perturbation: e5_noise_10db}
 e5_mp3_64k: {<<: *e5, perturbation: e5_mp3_64k}
 e5_aac_64k: {<<: *e5, perturbation: e5_aac_64k}
 e5_opus_64k: {<<: *e5, perturbation: e5_opus_64k}
+# E6 step 7: fmc_test with one band removed from both classes (aigm perturb 'e6_bandstop_*').
+e6_bandstop_0_250: &e6
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: e6_bandstop_0_250
+  baseline: fmc_test
+e6_bandstop_250_500: {<<: *e6, perturbation: e6_bandstop_250_500}
+e6_bandstop_500_1k: {<<: *e6, perturbation: e6_bandstop_500_1k}
+e6_bandstop_1k_2k: {<<: *e6, perturbation: e6_bandstop_1k_2k}
+e6_bandstop_2k_4k: {<<: *e6, perturbation: e6_bandstop_2k_4k}
+e6_bandstop_4k_6k: {<<: *e6, perturbation: e6_bandstop_4k_6k}
+e6_bandstop_6k_7k: {<<: *e6, perturbation: e6_bandstop_6k_7k}
 smoke_val: {splits: [splits/val.csv], sources: [synthetic]}
 smoke_test: {splits: [splits/test.csv], sources: [synthetic]}

@@ -1,0 +1,21 @@
+# E6 step 7, band removal: the E6 models on fmc_test with one band removed from both classes.
+# `aigm perturb 'e6_bandstop_*'`, then `aigm eval --suite configs/e6_bandstop.yaml`. Each test
+# set also scores fmc_test and logs eer_change; `aigm xai aggregate` reads the results.
+# `run:<id>` entries are training runs that are not in the registry (E2, seed 0).
+experiment: e6_bandstop
+models:
+  - resnet18-fmc
+  - resnet18-fmc-codec
+  - run:a69aeb7a8de64916945c41baa6122102   # E2 MusicGen_medium
+  - run:668aedbbb7c543bd827ee7cf85150998   # E2 audioldm2
+  - run:90ace9a2060246df95fa5a8fe8dad7bb   # E2 musicldm
+  - run:4d5a7976cdf24c79945b45f558c9b497   # E2 mustango
+  - run:7dbdcfef35384c1699a515dc93fdc4cb   # E2 stable_audio_open
+testsets:
+  - e6_bandstop_0_250
+  - e6_bandstop_250_500
+  - e6_bandstop_500_1k
+  - e6_bandstop_1k_2k
+  - e6_bandstop_2k_4k
+  - e6_bandstop_4k_6k
+  - e6_bandstop_6k_7k

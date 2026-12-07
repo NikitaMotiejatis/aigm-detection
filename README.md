@@ -366,6 +366,54 @@ threshold changes, by class), per-generator flip rates, and stores the artifact
 `flips/<testset>_flips.csv` with the clean and manipulated score of every track: the flipped
 tracks are the input to E6.
 
+### Attribution analysis of failure cases (E6)
+
+```bash
+uv run aigm xai select                                  # cases per model, from stored scores (no GPU)
+uv run aigm xai attribute --model resnet18-fmc --limit 20   # timing trial, logs nothing
+uv run aigm xai attribute                               # every model in configs/e6_attribution.yaml
+uv run aigm perturb 'e6_bandstop_*'                     # step 7: fmc_test with one band removed
+uv run aigm eval --suite configs/e6_bandstop.yaml
+uv run aigm xai aggregate                               # tables and figures in results/e6/
+```
+
+`select` reads the newest clean evaluation of each model on the test sets named in
+`configs/e6_attribution.yaml` (artifact `scores/<testset>.csv`) and decides each track at the
+model's validation threshold. Groups:
+- **F1:** unseen generators called real (E2 models).
+- **F2:** Echoes tracks called real.
+- **F3:** clips correct when clean and wrong after an E5 manipulation, kept as clean/perturbed
+  pairs. The F3 groups need the E5 perturbed sets on the machine.
+- **F4:** real tracks called generated.
+
+Each failure group gets as many controls as failures: correctly decided tracks of the same class,
+source and generator, so a group is limited by the rarer of the two (at most 200). Windowed
+tracks are decided on their mean score, and one window is analysed. Selection is seeded.
+
+`attribute` works on the backbone's 224 x 224 standardised log-mel input (rows: 20 Hz to 7 kHz,
+low to high; columns: 10 s), with the detection score as the target. Methods:
+- Grad-CAM (last convolutional block);
+- Integrated Gradients from silence and from the mean input of 512 training clips, with steps
+  doubled from 64 up to 256 while the completeness error is above 5 %;
+- occlusion with half-overlapping 16-mel-band x 32-frame patches, whole bands of 4 mel bands,
+  and 1 s segments.
+
+The deletion test zeroes the top 5-50 % of pixels by attribution and compares the score drop
+with random deletion; a method passes for a model when the 95 % interval of the difference is
+above 0. Each model's run in `e6_attribution` stores the per-clip row and column profiles,
+deletion curves, mean maps per group and generator, and full maps of a few examples. A full
+ResNet18 run (about 3,000 clips) takes about 20 minutes on a 12 GB GPU (0.42 s per clip).
+
+`aggregate` uses only the methods that pass, per model. It turns the profiles into the share of
+attribution per band (0-250 Hz, 250-500 Hz, 0.5-1, 1-2, 2-4, 4-6 and 6-7 kHz), per second, and
+the entropy of the map. It then compares failures with controls (Mann-Whitney, bootstrap
+interval, Holm correction over the features of a group and method) and, for F3, the perturbed
+version of each clip with its clean version (Wilcoxon). It also gives the rank agreement between
+methods, the band-removal table (`eer_change` per removed band from the `e6_bandstop` runs) and
+its correlation with the attribution share of each band. The CSVs and PDF figures go to
+`results/e6/` and are logged as an `aggregate` run. An eval suite may list `run:<id>` for
+training runs that are not in the registry.
+
 ### Backup and read-only mirror
 
 ```bash
