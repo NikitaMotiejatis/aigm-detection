@@ -1,4 +1,5 @@
-"""Perturbed copies of cached clips (E7 codec control, E3 band diagnostic, E4 format check).
+"""Perturbed copies of cached clips (E7 codec control, E3 band diagnostic, E4 format check,
+E5 robustness).
 
 A perturbed set is a directory in the cache format, `<perturbed_dir>/<name>/`, holding one
 `<source>.i16` / `.index.csv` / `.meta.json` per source and a `CACHE.sha256` written last.
@@ -15,6 +16,10 @@ The `lowpass` transform starts from the cached clip instead, and only narrows th
 FIR with lower edges, then the RMS level and 16 bit again. The cache's filter is flat to 7 kHz,
 so the result equals filtering the raw audio at the lower edges, up to one more 16-bit rounding.
 It needs no raw files and runs on either machine (E1 band check).
+The `effect` transform also starts from the cached clip: one manipulation of E5
+(`aigm.audio.effects`: pitch shift, time stretch, EQ, reverb, noise, codec at the working rate),
+then the conversion of `prepare` again (crop or pad, the common low-pass, RMS level, 16 bit), as
+if the manipulated audio had been given to `prepare`. It runs on either machine.
 A spec may list `generators` to perturb only those clips (E4: Echoes `musicgen` WAV to MP3).
 """
 
@@ -34,6 +39,7 @@ import pandas as pd
 from omegaconf import DictConfig, OmegaConf
 
 from aigm.audio.codecs import roundtrip
+from aigm.audio.effects import KINDS, apply_effect
 from aigm.audio.io import decode, ffmpeg_version
 from aigm.audio.resample import resample, to_mono
 from aigm.data.cache import open_array, read_index, write_manifest
@@ -70,18 +76,25 @@ _worker: dict = {}
 
 
 def _init_worker(raw: str, audio: dict, bitrate: str, via_hz: int | None = None,
-                 from_cache: bool = False) -> None:  # fmt: skip
-    """`raw` is the processed cache when `from_cache` (lowpass transform)."""
+                 from_cache: bool = False, effect: dict | None = None) -> None:  # fmt: skip
+    """`raw` is the processed cache when `from_cache` (lowpass and effect transforms)."""
     _worker.update(raw=Path(raw), audio=OmegaConf.create(audio), bitrate=bitrate, via_hz=via_hz,
-                   from_cache=from_cache)  # fmt: skip
+                   from_cache=from_cache, effect=effect)  # fmt: skip
 
 
-def _job(item: tuple[str, list[float], str]) -> np.ndarray:
-    path, offsets, codec = item
-    if _worker["from_cache"]:  # lowpass transform: `path` is the source, `offsets` are rows
+def _from_cache(x: np.ndarray, clip_id: str) -> np.ndarray:
+    audio, effect = _worker["audio"], _worker["effect"]
+    if effect is not None:
+        x = apply_effect(x, audio.sample_rate, effect, clip_id, audio.resample_quality)
+    return finish_clip(x, audio)
+
+
+def _job(item: tuple[str, list[float], str | None, list[str]]) -> np.ndarray:
+    path, offsets, codec, _ = item
+    if _worker["from_cache"]:  # `path` is the source, `offsets` are rows, then the clip ids
         cached = open_array(_worker["raw"], path)
-        return np.stack([finish_clip(cached[int(r)].astype(np.float64) / 32768.0, _worker["audio"])
-                         for r in offsets])  # fmt: skip
+        return np.stack([_from_cache(cached[int(r)].astype(np.float64) / 32768.0, clip_id)
+                         for r, clip_id in zip(offsets, item[3], strict=True)])  # fmt: skip
     return codec_clips(_worker["raw"] / path, offsets, codec, _worker["bitrate"], _worker["audio"],
                        _worker["via_hz"])  # fmt: skip
 
@@ -116,8 +129,13 @@ def selected_clips(processed: Path, source: str, split_files: list[Path],
 def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
             workers: int | None = None) -> dict:  # fmt: skip
     """Build the perturbed set `name` described by `spec` (an entry of perturbations.yaml)."""
-    if spec.transform not in ("codec", "nolowpass", "lowpass"):
+    if spec.transform not in ("codec", "nolowpass", "lowpass", "effect"):
         raise ValueError(f"unknown transform '{spec.transform}'")
+    effect = None
+    if spec.transform == "effect":
+        effect = OmegaConf.to_container(spec.effect, resolve=True)
+        if effect.get("kind") not in KINDS:
+            raise ValueError(f"unknown effect '{effect.get('kind')}', expected one of {KINDS}")
     via_hz = spec.get("resample_via_hz")
     if via_hz and spec.transform != "nolowpass":
         raise ValueError("resample_via_hz is only for the nolowpass transform")
@@ -136,6 +154,8 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
     audio = OmegaConf.to_container(cfg.audio, resolve=True)
     if spec.transform == "codec":
         codecs, seed, bitrate = list(spec.codecs), int(spec.get("seed", 0)), str(spec.bitrate)
+    elif spec.transform == "effect":  # keeps the cache's low-pass; records a codec effect
+        codecs, seed, bitrate = [effect.get("codec")], 0, ""
     else:
         codecs, seed, bitrate = [None], 0, ""
         audio["lowpass"] = None
@@ -143,8 +163,9 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
         audio["lowpass"] = narrower_lowpass(spec, cfg.audio)
     counts = {}
     ctx = multiprocessing.get_context("spawn")
-    from_cache = spec.transform == "lowpass"  # workers read the processed cache, not raw files
-    init = (str(processed if from_cache else raw), audio, bitrate, via_hz, from_cache)
+    # lowpass and effect: workers read the processed cache, not raw files
+    from_cache = spec.transform in ("lowpass", "effect")
+    init = (str(processed if from_cache else raw), audio, bitrate, via_hz, from_cache, effect)
     with ctx.Pool(workers or os.cpu_count(), _init_worker, init) as pool:
         for source in spec.sources:
             index = selected_clips(processed, source, split_files, generators)
@@ -153,11 +174,12 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
                                  f"{[str(f) for f in split_files]}")  # fmt: skip
             if from_cache:  # chunks of 256 cached rows, in index order
                 files = index.groupby(index.index // 256, sort=True)
-                jobs = [(source, part["row"].tolist(), None) for _, part in files]
+                jobs = [(source, part["row"].tolist(), codecs[0], part["clip_id"].tolist())
+                        for _, part in files]  # fmt: skip
             else:
                 files = index.groupby("path", sort=False)
                 jobs = [(path, part["offset_s"].tolist(),
-                         choose_codec(codecs, seed, part["track_id"].iloc[0]))
+                         choose_codec(codecs, seed, part["track_id"].iloc[0]), [])
                         for path, part in files]  # fmt: skip
             rows, unit = [], "chunks of 256 clips" if from_cache else "files"
             with open(partial / f"{source}.i16", "wb") as out:
@@ -175,8 +197,9 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
                 "dtype": "int16", "perturbation": name,
                 "spec": OmegaConf.to_container(spec, resolve=True), "audio": audio,
                 "codec_counts": pd.Series([r["codec"] for r in rows]).value_counts().to_dict(),
-                "lowpass": audio["lowpass"],
+                "lowpass": audio["lowpass"], "effect": effect,
                 "versions": {"soxr": version("soxr"), "numpy": version("numpy"),
+                             "pedalboard": version("pedalboard"),
                              "ffmpeg": ffmpeg_version()},
                 "git_commit": _git_commit(),
                 "created": datetime.now(UTC).isoformat(timespec="seconds"),

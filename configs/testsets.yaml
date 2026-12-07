@@ -92,5 +92,31 @@ fmc_test_lowpass6500:
   sources: [fakemusiccaps, musiccaps]
   perturbation: {fakemusiccaps: lowpass6500, musiccaps: lowpass6500}
   baseline: fmc_test
+# E5 robustness: fmc_test with both classes through one manipulation (aigm perturb e5_*,
+# either machine). The baseline adds flip rates by class, baseline_eer, eer_change and a
+# per-track flips.csv artifact for E6.
+e5_pitch_up1: &e5
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: e5_pitch_up1
+  baseline: fmc_test
+e5_pitch_up2: {<<: *e5, perturbation: e5_pitch_up2}
+e5_pitch_down1: {<<: *e5, perturbation: e5_pitch_down1}
+e5_pitch_down2: {<<: *e5, perturbation: e5_pitch_down2}
+e5_stretch_080: {<<: *e5, perturbation: e5_stretch_080}
+e5_stretch_090: {<<: *e5, perturbation: e5_stretch_090}
+e5_stretch_110: {<<: *e5, perturbation: e5_stretch_110}
+e5_stretch_120: {<<: *e5, perturbation: e5_stretch_120}
+e5_lowshelf_200: {<<: *e5, perturbation: e5_lowshelf_200}
+e5_highshelf_4k: {<<: *e5, perturbation: e5_highshelf_4k}
+e5_lowpass_4k: {<<: *e5, perturbation: e5_lowpass_4k}
+e5_reverb_room: {<<: *e5, perturbation: e5_reverb_room}
+e5_reverb_hall: {<<: *e5, perturbation: e5_reverb_hall}
+e5_noise_30db: {<<: *e5, perturbation: e5_noise_30db}
+e5_noise_20db: {<<: *e5, perturbation: e5_noise_20db}
+e5_noise_10db: {<<: *e5, perturbation: e5_noise_10db}
+e5_mp3_64k: {<<: *e5, perturbation: e5_mp3_64k}
+e5_aac_64k: {<<: *e5, perturbation: e5_aac_64k}
+e5_opus_64k: {<<: *e5, perturbation: e5_opus_64k}
 smoke_val: {splits: [splits/val.csv], sources: [synthetic]}
 smoke_test: {splits: [splits/test.csv], sources: [synthetic]}

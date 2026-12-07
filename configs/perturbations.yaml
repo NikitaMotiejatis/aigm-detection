@@ -63,3 +63,35 @@ echoes_musicgen_mp3:
   splits: [splits/echoes_test.csv]
   sources: [echoes]
   generators: [musicgen]
+# E5 robustness: the E1-E3 test split (FakeMusicCaps + MusicCaps test), both classes through the
+# same manipulation. The `effect` transform starts from the processed cache, applies the effect
+# at 16 kHz (aigm.audio.effects) and converts again (crop or pad to 10 s, the common low-pass,
+# RMS level, 16 bit), so it runs on machine B. Noise is seeded by `seed` and the clip id.
+# time_stretch `factor` is the speed (1.1: 10 % faster, padded with silence; 0.9: cropped).
+e5_pitch_up1: &e5
+  transform: effect
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  effect: {kind: pitch_shift, semitones: 1}
+e5_pitch_up2: {<<: *e5, effect: {kind: pitch_shift, semitones: 2}}
+e5_pitch_down1: {<<: *e5, effect: {kind: pitch_shift, semitones: -1}}
+e5_pitch_down2: {<<: *e5, effect: {kind: pitch_shift, semitones: -2}}
+e5_stretch_080: {<<: *e5, effect: {kind: time_stretch, factor: 0.8}}
+e5_stretch_090: {<<: *e5, effect: {kind: time_stretch, factor: 0.9}}
+e5_stretch_110: {<<: *e5, effect: {kind: time_stretch, factor: 1.1}}
+e5_stretch_120: {<<: *e5, effect: {kind: time_stretch, factor: 1.2}}
+e5_lowshelf_200: {<<: *e5, effect: {kind: low_shelf, cutoff_hz: 200, gain_db: 6}}
+e5_highshelf_4k: {<<: *e5, effect: {kind: high_shelf, cutoff_hz: 4000, gain_db: -6}}
+e5_lowpass_4k: {<<: *e5, effect: {kind: lowpass, cutoff_hz: 4000}}   # pedalboard: first order
+e5_reverb_room:
+  <<: *e5
+  effect: {kind: reverb, room_size: 0.2, damping: 0.5, wet_level: 0.2, dry_level: 0.8}
+e5_reverb_hall:
+  <<: *e5
+  effect: {kind: reverb, room_size: 0.9, damping: 0.3, wet_level: 0.4, dry_level: 0.6}
+e5_noise_30db: {<<: *e5, effect: {kind: noise, snr_db: 30, seed: 0}}
+e5_noise_20db: {<<: *e5, effect: {kind: noise, snr_db: 20, seed: 0}}
+e5_noise_10db: {<<: *e5, effect: {kind: noise, snr_db: 10, seed: 0}}
+e5_mp3_64k: {<<: *e5, effect: {kind: codec, codec: mp3, bitrate: 64k}}
+e5_aac_64k: {<<: *e5, effect: {kind: codec, codec: aac, bitrate: 64k}}
+e5_opus_64k: {<<: *e5, effect: {kind: codec, codec: opus, bitrate: 64k}}

@@ -49,8 +49,11 @@ def resolve_sources(paths: DataPaths, sources: list[str],
     """Directories of the sources that come from a perturbed set, and the hash of all data read.
 
     `perturbation` maps a source to the name of a perturbed set (`aigm perturb <name>`). Without
-    one the hash is that of the processed cache alone, as before perturbed sets existed.
+    one the hash is that of the processed cache alone, as before perturbed sets existed. A plain
+    name applies to every source (E5: both classes through the same manipulation).
     """
+    if isinstance(perturbation, str):
+        perturbation = dict.fromkeys(sources, perturbation)
     perturbation = dict(perturbation or {})
     unknown = set(perturbation) - set(sources)
     if unknown:
