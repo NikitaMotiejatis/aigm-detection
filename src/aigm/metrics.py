@@ -57,10 +57,10 @@ def average_per_track(clips: pd.DataFrame) -> pd.DataFrame:
     """One row per track with the mean of its clip scores (windowed sources, WP2 step 4)."""
     if clips.groupby("track_id")["label"].nunique().max() > 1:
         raise ValueError("a track has clips with different labels")
+    kept = {c: (c, "first") for c in ("group_id", "generator", "variant", "label") if c in clips}
     return clips.groupby("track_id", sort=False, as_index=False).agg(
-        group_id=("group_id", "first"), generator=("generator", "first"),
-        label=("label", "first"), score=("score", "mean"),
-    )  # fmt: skip
+        **kept, score=("score", "mean")
+    )
 
 
 def bootstrap_ci(

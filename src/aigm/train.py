@@ -119,7 +119,7 @@ def predict(model: nn.Module, loader: DataLoader, device: torch.device, amp: boo
 
 
 def clip_scores(dataset: ClipDataset, scores: np.ndarray):
-    columns = ["clip_id", "track_id", "group_id", "generator", "label"]
+    columns = ["clip_id", "track_id", "group_id", "generator", "variant", "label"]
     return dataset.table[columns].assign(score=scores)
 
 

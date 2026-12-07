@@ -69,7 +69,8 @@ class ClipDataset(Dataset):
                                f"in the cache, e.g. {missing.iloc[0]}")  # fmt: skip
             found = index.loc[part["clip_id"]]
             rows.append(part.assign(row=found["row"].to_numpy(),
-                                    track_id=found["track_id"].to_numpy()))  # fmt: skip
+                                    track_id=found["track_id"].to_numpy(),
+                                    variant=found["variant"].to_numpy()))  # fmt: skip
         self.table = pd.concat(rows).reset_index(drop=True)
         self.labels = self.table["label"].to_numpy()
         self.train, self.gain_db = train, gain_db

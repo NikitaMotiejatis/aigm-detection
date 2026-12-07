@@ -1,0 +1,23 @@
+# E4: cross-dataset evaluation on Echoes, evaluation only (machine B, decision 13).
+# Run with `aigm eval --suite configs/e4_echoes.yaml`: every model on every test set, logged to
+# `experiment`. Models not in the registry yet are skipped and named at the end.
+#
+# Echoes has no real class: `echoes` gives the per-generator TPR at each model's validation
+# threshold; the two real pools give EER and AUC and are reported separately. Track score =
+# mean of its (up to six) window scores; the EER interval resamples the 296 source tracks.
+experiment: e4_echoes
+models:
+  - resnet18-fmc                  # E1
+  - mobilenet_v2-fmc
+  - smallcnn-fmc
+  - resnet18-fmc-1gen             # E2, best single-generator model per family
+  - mobilenet_v2-fmc-1gen
+  - smallcnn-fmc-1gen
+  - musicdet-zeroshot-musiccaps   # E3 (a)
+  - musicdet-zeroshot-fma         # E3 (b)
+  - musicdet-classcond            # E3 (c)
+  - resnet18-fmc-codec            # E7 part 2, codec-matched
+testsets:
+  - echoes
+  - echoes_vs_musiccaps
+  - echoes_vs_fma

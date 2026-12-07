@@ -1,4 +1,4 @@
-"""Perturbed copies of cached clips (E7 codec control, E3 band diagnostic; E5 adds its own).
+"""Perturbed copies of cached clips (E7 codec control, E3 band diagnostic, E4 format check).
 
 A perturbed set is a directory in the cache format, `<perturbed_dir>/<name>/`, holding one
 `<source>.i16` / `.index.csv` / `.meta.json` per source and a `CACHE.sha256` written last.
@@ -15,6 +15,7 @@ The `lowpass` transform starts from the cached clip instead, and only narrows th
 FIR with lower edges, then the RMS level and 16 bit again. The cache's filter is flat to 7 kHz,
 so the result equals filtering the raw audio at the lower edges, up to one more 16-bit rounding.
 It needs no raw files and runs on either machine (E1 band check).
+A spec may list `generators` to perturb only those clips (E4: Echoes `musicgen` WAV to MP3).
 """
 
 from __future__ import annotations
@@ -98,13 +99,18 @@ def narrower_lowpass(spec: DictConfig, audio: DictConfig) -> dict:
             "attenuation_db": float(cached.attenuation_db)}  # fmt: skip
 
 
-def selected_clips(processed: Path, source: str, split_files: list[Path]) -> pd.DataFrame:
-    """Index rows of `source` that appear in the split files, in index order."""
+def selected_clips(processed: Path, source: str, split_files: list[Path],
+                   generators: list[str] | None = None) -> pd.DataFrame:  # fmt: skip
+    """Index rows of `source` that appear in the split files, in index order; with `generators`,
+    only the clips of those generators."""
     ids = pd.concat([pd.read_csv(f, dtype={"clip_id": str}, keep_default_na=False)
                      for f in split_files])  # fmt: skip
     ids = set(ids.loc[ids["source"] == source, "clip_id"])
     index = read_index(processed, source)
-    return index[index["clip_id"].isin(ids)].reset_index(drop=True)
+    keep = index["clip_id"].isin(ids)
+    if generators is not None:
+        keep &= index["generator"].isin(generators)
+    return index[keep].reset_index(drop=True)
 
 
 def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
@@ -126,6 +132,7 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
     partial.mkdir(parents=True)
 
     split_files = [Path(f) for f in spec.splits]
+    generators = list(spec.generators) if spec.get("generators") is not None else None
     audio = OmegaConf.to_container(cfg.audio, resolve=True)
     if spec.transform == "codec":
         codecs, seed, bitrate = list(spec.codecs), int(spec.get("seed", 0)), str(spec.bitrate)
@@ -140,9 +147,10 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
     init = (str(processed if from_cache else raw), audio, bitrate, via_hz, from_cache)
     with ctx.Pool(workers or os.cpu_count(), _init_worker, init) as pool:
         for source in spec.sources:
-            index = selected_clips(processed, source, split_files)
+            index = selected_clips(processed, source, split_files, generators)
             if index.empty:
-                raise ValueError(f"no clips of '{source}' in {[str(f) for f in split_files]}")
+                raise ValueError(f"no clips of '{source}' (generators {generators}) in "
+                                 f"{[str(f) for f in split_files]}")  # fmt: skip
             if from_cache:  # chunks of 256 cached rows, in index order
                 files = index.groupby(index.index // 256, sort=True)
                 jobs = [(source, part["row"].tolist(), None) for _, part in files]
