@@ -1,4 +1,4 @@
-"""Perturbed copies of cached clips (E7 codec control; E5 adds its transforms here).
+"""Perturbed copies of cached clips (E7 codec control, E3 band diagnostic; E5 adds its own).
 
 A perturbed set is a directory in the cache format, `<perturbed_dir>/<name>/`, holding one
 `<source>.i16` / `.index.csv` / `.meta.json` per source and a `CACHE.sha256` written last.
@@ -7,6 +7,8 @@ Clip ids are those of the processed cache, so the committed split files select f
 The codec transform starts from the raw file, not from the cached clip, so that a generated
 clip goes the same way as a real one: codec round trip, then the conversion of `prepare`
 (mono, 16 kHz, the common low-pass, RMS level, 16 bit), cut at the cached clip's offset.
+The `nolowpass` transform is that conversion without codec and without the low-pass: the clips
+as upstream MusicDET sees them, for the E3 diagnostic of what the 7-8 kHz band contributes.
 """
 
 from __future__ import annotations
@@ -41,11 +43,13 @@ def choose_codec(codecs: list[str], seed: int, track_id: str) -> str:
     return codecs[int.from_bytes(digest[:8], "big") % len(codecs)]
 
 
-def codec_clips(path: Path, offsets: list[float], codec: str, bitrate: str,
+def codec_clips(path: Path, offsets: list[float], codec: str | None, bitrate: str,
                 audio: DictConfig) -> np.ndarray:  # fmt: skip
-    """Round trip one raw file through a codec and convert the clips at `offsets` (seconds)."""
+    """Round trip one raw file through a codec (None: no codec) and convert the clips at
+    `offsets` (seconds)."""
     data, rate = decode(path)
-    data, rate = roundtrip(data, rate, codec, bitrate, audio.resample_quality)
+    if codec is not None:
+        data, rate = roundtrip(data, rate, codec, bitrate, audio.resample_quality)
     x = resample(to_mono(data), rate, audio.sample_rate, audio.resample_quality)
     clip = clip_samples(audio)
     starts = [int(round(o * audio.sample_rate)) for o in offsets]
@@ -76,7 +80,7 @@ def selected_clips(processed: Path, source: str, split_files: list[Path]) -> pd.
 def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
             workers: int | None = None) -> dict:  # fmt: skip
     """Build the perturbed set `name` described by `spec` (an entry of perturbations.yaml)."""
-    if spec.transform != "codec":
+    if spec.transform not in ("codec", "nolowpass"):
         raise ValueError(f"unknown transform '{spec.transform}'")
     raw, processed = Path(cfg.raw_dir), Path(cfg.processed_dir)
     target = Path(cfg.perturbed_dir) / name
@@ -88,9 +92,13 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir(parents=True)
 
-    codecs, seed, bitrate = list(spec.codecs), int(spec.get("seed", 0)), str(spec.bitrate)
     split_files = [Path(f) for f in spec.splits]
     audio = OmegaConf.to_container(cfg.audio, resolve=True)
+    if spec.transform == "codec":
+        codecs, seed, bitrate = list(spec.codecs), int(spec.get("seed", 0)), str(spec.bitrate)
+    else:
+        codecs, seed, bitrate = [None], 0, ""
+        audio["lowpass"] = None
     counts = {}
     ctx = multiprocessing.get_context("spawn")
     with ctx.Pool(workers or os.cpu_count(), _init_worker, (str(raw), audio, bitrate)) as pool:
@@ -118,6 +126,7 @@ def perturb(name: str, spec: DictConfig, cfg: DictConfig, force: bool = False,
                 "dtype": "int16", "perturbation": name,
                 "spec": OmegaConf.to_container(spec, resolve=True), "audio": audio,
                 "codec_counts": pd.Series([r["codec"] for r in rows]).value_counts().to_dict(),
+                "lowpass": audio["lowpass"],
                 "versions": {"soxr": version("soxr"), "numpy": version("numpy"),
                              "ffmpeg": ffmpeg_version()},
                 "git_commit": _git_commit(),

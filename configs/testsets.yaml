@@ -42,5 +42,11 @@ musiccaps_vs_fma:
 fmc_test_fma_real:
   splits: [splits/fmc_test.csv, splits/fma_test.csv]
   sources: [fakemusiccaps, fma_small]
+# E3 diagnostic: fmc_test without the common low-pass (aigm perturb nolowpass_real and
+# nolowpass_generated). Only for models trained on the same unfiltered clips.
+fmc_test_nolowpass:
+  splits: [splits/fmc_test.csv]
+  sources: [fakemusiccaps, musiccaps]
+  perturbation: {fakemusiccaps: nolowpass_generated, musiccaps: nolowpass_real}
 smoke_val: {splits: [splits/val.csv], sources: [synthetic]}
 smoke_test: {splits: [splits/test.csv], sources: [synthetic]}

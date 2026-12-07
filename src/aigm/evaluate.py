@@ -37,10 +37,18 @@ def metrics_for(clips: pd.DataFrame, threshold: float, n_boot: int, seed: int) -
                              n_boot=n_boot, seed=seed)  # fmt: skip
     result |= {"eer_ci_low": low, "eer_ci_high": high}
     real = tracks[tracks["label"] == 0]
+    per_generator = []
     for generator, part in tracks[tracks["label"] == 1].groupby("generator"):
         both = pd.concat([real, part])
         one = summarise(both["label"], both["score"], threshold)
         result |= {f"{generator}/{k}": one[k] for k in ("eer", "auc", "tpr", "accuracy", "f1")}
+        # MusicDET's evaluate.py reports, per generator, the better of the two score directions
+        flipped = eer(both["label"], -both["score"])[0]
+        result[f"{generator}/eer_best_direction"] = min(one["eer"], flipped)
+        per_generator.append((one["eer"], result[f"{generator}/eer_best_direction"]))
+    if per_generator:  # the mean over generators is how MusicDET's Table 1 summarises
+        result["generator_mean_eer"] = float(np.mean([e for e, _ in per_generator]))
+        result["generator_mean_eer_best_direction"] = float(np.mean([b for _, b in per_generator]))
     return result
 
 

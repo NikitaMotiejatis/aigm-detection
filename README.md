@@ -260,20 +260,34 @@ make submit EXP=e3_musicdet_classcond            # (c) class-conditional, E1 tra
 uv run aigm eval --runs-of e3_musicdet_zeroshot_musiccaps --testset fmc_test
 uv run aigm eval --runs-of e3_musicdet_zeroshot_fma --testset fmc_test --testset fmc_test_fma_real
 uv run aigm eval --runs-of e3_musicdet_classcond --testset fmc_test
+# diagnostic: (a) without the common low-pass, as upstream sees the audio (machine A)
+uv run aigm perturb nolowpass_real && uv run aigm perturb nolowpass_generated
+make submit EXP=e3_musicdet_nolowpass
+uv run aigm eval --runs-of e3_musicdet_nolowpass --testset fmc_test_nolowpass
 ```
 
 `model.name=musicdet` is the `spec-nf` model of MusicDET (`src/aigm/models/musicdet.py`, ported
 under its MIT licence): a normalising flow over a log spectrogram whose score is the negative
 log-likelihood under the prior of real music, so a higher score means generated. It takes 4 s
 crops of the 10 s clips (random in training, the centre one in evaluation, `model.eval_windows`
-for more) and is trained with upstream's optimiser settings (`train.optimizer: adam`,
-`train.schedule: constant`, `train.grad_clip`). `data.train_real_only: true` trains on the real
+for more), keeps the spectrogram bins up to `model.f_max_hz` (7000 in the E3 configs, the band
+the common low-pass leaves; leave it out for upstream's full 8 kHz) and is trained with
+upstream's optimiser settings (`train.optimizer: adam`, `train.schedule: constant`,
+`train.grad_clip`). `data.train_real_only: true` trains on the real
 clips alone (zero-shot); validation still contains both classes, for the EER and the threshold
 used for accuracy and F1, but the epoch is chosen by the mean NLL of the real validation clips,
 so a zero-shot model never selects on generated audio. The class-conditional model sees both
 classes and only uses the label to choose the prior. Run (a) seed 0 is compared with the
 published zero-shot result in `docs/upstream.md`. `fmc_test_fma_real` puts FMA real clips
 against the generated ones, for the model that was trained on FMA.
+
+Every evaluation also logs `<generator>/eer_best_direction`, the better of the EERs of the score
+and of its negative, and the means over generators `generator_mean_eer` and
+`generator_mean_eer_best_direction`. The last one is how MusicDET's `evaluate.py` and Table 1
+report results: a generator the model finds *more* like real music than real music counts as
+detected there. Report both. The diagnostic `e3_musicdet_nolowpass` trains (a) on clips
+converted without the 7.2 kHz low-pass and with all bins up to 8 kHz; its perturbed sets break
+decision 2 on purpose and are used for nothing else.
 
 ### Backup and read-only mirror
 

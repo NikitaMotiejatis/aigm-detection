@@ -46,7 +46,8 @@ def build_model(cfg: DictConfig, pretrained: bool | None = None) -> nn.Module:
         m = cfg.model
         return MusicDET(k=int(m.get("k", 2)), radius=float(m.get("radius", 5.0)),
                         global_k=int(m.get("global_k", 1)), hidden=int(m.get("hidden", 256)),
-                        eval_windows=int(m.get("eval_windows", 1)))  # fmt: skip
+                        eval_windows=int(m.get("eval_windows", 1)),
+                        f_max_hz=m.get("f_max_hz"))  # fmt: skip
     if name not in BACKBONES:
         raise ValueError(f"unknown model '{name}', expected one of "
                          f"{sorted([*BACKBONES, 'musicdet'])}")  # fmt: skip

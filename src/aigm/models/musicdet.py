@@ -11,7 +11,9 @@ Behaviour kept as upstream runs it, including what differs from its own descript
 Added here: the model takes our 10 s clips and crops the 4 s (64,600 samples) upstream uses:
 a random crop in training, `eval_windows` evenly spaced crops at evaluation (1 = the centre crop
 of upstream's test script), with their mean NLL as the score. Each crop is scaled to RMS 1, as
-upstream's loader does.
+upstream's loader does. `f_max_hz` keeps only the spectrogram bins up to that frequency (7000:
+225 of 257 bins, a 32 x 56 x 100 flow input), so that the flow does not model the empty band
+above our common low-pass; None keeps all bins, as upstream.
 
 MIT License, Copyright (c) 2026 Chaolei Han. Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated documentation files (the "Software"), to
@@ -32,6 +34,7 @@ import torchaudio
 from torch import nn
 
 CROP = 64_600  # 4.04 s at 16 kHz -> 404 frames -> a 32 x 64 x 100 input to the flow
+N_FFT, RATE = 512, 16_000
 LOG_2PI = math.log(2 * math.pi)
 
 
@@ -158,15 +161,23 @@ class MusicDET(nn.Module):
     """
 
     def __init__(self, k: int = 2, radius: float = 5.0, global_k: int = 1, hidden: int = 256,
-                 eval_windows: int = 1) -> None:  # fmt: skip
+                 eval_windows: int = 1, f_max_hz: float | None = None) -> None:  # fmt: skip
         super().__init__()
-        self.spec = torchaudio.transforms.Spectrogram(n_fft=512, hop_length=160, win_length=512,
-                                                      power=2)  # fmt: skip
+        self.spec = torchaudio.transforms.Spectrogram(n_fft=N_FFT, hop_length=160,
+                                                      win_length=N_FFT, power=2)  # fmt: skip
+        self.bins = N_FFT // 2 + 1 if f_max_hz is None else int(f_max_hz * N_FFT / RATE) + 1
+        height = self.bins
+        for _ in range(2):  # the two stride-2 convolutions, then the first row is dropped
+            height = (height - 1) // 2 + 1
+        height -= 1
+        if height % 4:  # two bands, each squeezed by 2
+            raise ValueError(f"f_max_hz={f_max_hz} gives a flow input height of {height}, "
+                             "which is not divisible by 4")
         self.conv1 = nn.Conv2d(1, 16, 3, stride=2, padding=1, bias=False)
         self.bn1 = nn.BatchNorm2d(16)
         self.conv2 = nn.Conv2d(16, 32, 3, stride=2, padding=1, bias=False)
         self.bn2 = nn.BatchNorm2d(32)
-        self.flow = MultiBandGlow((32, 64, 100), 2, hidden, k, global_k, radius)
+        self.flow = MultiBandGlow((32, height, 100), 2, hidden, k, global_k, radius)
         for conv in self.modules():  # as upstream: every convolution, the flow's zero ones too
             if isinstance(conv, nn.Conv2d):
                 nn.init.kaiming_normal_(conv.weight, a=0, mode="fan_out")
@@ -192,7 +203,7 @@ class MusicDET(nn.Module):
 
     def _nll(self, wave: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
         """[batch, CROP] -> NLL [batch]"""
-        x = torch.log(self.spec(wave.float()) + 1e-10).unsqueeze(1)
+        x = torch.log(self.spec(wave.float())[:, : self.bins] + 1e-10).unsqueeze(1)
         x = torch.relu(self.bn1(self.conv1(x)))
         x = nn.functional.selu(self.bn2(self.conv2(x)))
         return self.flow(x[:, :, 1:, 1:], labels)

@@ -92,3 +92,10 @@ e3_musicdet_classcond:            # E3 (c)
   slots: 1
   variants:
     - []
+
+e3_musicdet_nolowpass:            # E3 diagnostic: (a) without the low-pass, full band
+  config: configs/e3_musicdet_nolowpass.yaml
+  seeds: [0, 1, 2]
+  slots: 1
+  variants:
+    - []

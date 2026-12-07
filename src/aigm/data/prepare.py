@@ -57,8 +57,10 @@ def finish_clip(x: np.ndarray, audio: DictConfig) -> np.ndarray:
     if len(x) < clip:
         x = np.pad(x, (0, clip - len(x)))
     lp = audio.lowpass
-    taps = lowpass.design(audio.sample_rate, lp.passband_hz, lp.stopband_hz, lp.attenuation_db)
-    x = lowpass.apply(x, taps)
+    if lp is not None:  # None only in the `nolowpass` perturbed set (E3 diagnostic)
+        taps = lowpass.design(audio.sample_rate, lp.passband_hz, lp.stopband_hz,
+                              lp.attenuation_db)  # fmt: skip
+        x = lowpass.apply(x, taps)
     if audio.normalise_rms:
         rms = float(np.sqrt(np.mean(x**2)))
         if rms > 0:

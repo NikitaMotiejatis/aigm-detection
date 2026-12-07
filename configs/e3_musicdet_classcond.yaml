@@ -23,6 +23,7 @@ model:
   hidden: 256
   radius: 5.0                  # prior N(+R, I) real, N(-R, I) generated
   eval_windows: 1              # 1 = centre 4 s crop, as upstream test.py
+  f_max_hz: 7000               # spectrogram bins up to 7 kHz, the band our low-pass keeps
 
 train:                         # upstream train.py: Adam, L2 5e-4, lr 5e-4 constant, clip 100
   optimizer: adam
