@@ -251,6 +251,30 @@ rates (the share of tracks whose decision at the validation threshold changes). 
 classes. `--runs-of` evaluates every finished training run of an experiment from a clean commit;
 `--log-experiment` puts the results into another MLflow experiment.
 
+### MusicDET (E3)
+
+```bash
+make submit EXP=e3_musicdet_zeroshot_musiccaps   # (a) trained on MusicCaps real only, 3 seeds
+make submit EXP=e3_musicdet_zeroshot_fma         # (b) trained on FMA small real only, 3 seeds
+make submit EXP=e3_musicdet_classcond            # (c) class-conditional, E1 training split
+uv run aigm eval --runs-of e3_musicdet_zeroshot_musiccaps --testset fmc_test
+uv run aigm eval --runs-of e3_musicdet_zeroshot_fma --testset fmc_test --testset fmc_test_fma_real
+uv run aigm eval --runs-of e3_musicdet_classcond --testset fmc_test
+```
+
+`model.name=musicdet` is the `spec-nf` model of MusicDET (`src/aigm/models/musicdet.py`, ported
+under its MIT licence): a normalising flow over a log spectrogram whose score is the negative
+log-likelihood under the prior of real music, so a higher score means generated. It takes 4 s
+crops of the 10 s clips (random in training, the centre one in evaluation, `model.eval_windows`
+for more) and is trained with upstream's optimiser settings (`train.optimizer: adam`,
+`train.schedule: constant`, `train.grad_clip`). `data.train_real_only: true` trains on the real
+clips alone (zero-shot); validation still contains both classes, for the EER and the threshold
+used for accuracy and F1, but the epoch is chosen by the mean NLL of the real validation clips,
+so a zero-shot model never selects on generated audio. The class-conditional model sees both
+classes and only uses the label to choose the prior. Run (a) seed 0 is compared with the
+published zero-shot result in `docs/upstream.md`. `fmc_test_fma_real` puts FMA real clips
+against the generated ones, for the model that was trained on FMA.
+
 ### Backup and read-only mirror
 
 ```bash

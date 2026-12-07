@@ -67,16 +67,26 @@ The comparison is approximate, because our setup differs on purpose:
 ## MusicDET details for E3
 
 - **Feature extractor:** log energy spectrogram (`n_fft=512`, `hop=160`, `win=512`), then two
-  convolution layers (1→16→32 channels, stride 2). SpecAugment during training only. The XLS-R and
-  MERT options in the repository are other baselines and are not needed for `spec-nf`.
-- **Flow:** `MultiBandGlowC`, two frequency bands, K=2 steps per band (ActNorm, invertible 1×1 LU
-  convolution, affine coupling), L=1, 256 hidden channels, and one global flow over the joined
-  bands.
+  convolution layers (1→16→32 channels, stride 2). A SpecAugment module is constructed but
+  `SpecNF.forward` never calls it. The XLS-R and MERT options in the repository are other
+  baselines and are not needed for `spec-nf`.
+- **Flow:** `MultiBandGlowC`, two frequency bands, K=2 steps per band, L=1, 256 hidden channels,
+  and one global flow step over the joined bands. Each step is ActNorm, a permutation and an
+  affine coupling. `SpecNF` passes `flow_permutation='permute'`, which reverses the channel order;
+  the invertible 1×1 LU convolution exists in the code but is not used. ActNorm does not add its
+  log-determinant to the objective, and `initialize_params` gives every convolution, the flow's
+  zero-initialised ones included, Kaiming initialisation.
+- **Input and training:** 64,600 samples (4.04 s) at 16 kHz, a random crop in training and the
+  centre crop in testing, each scaled to RMS 1. Adam (L2 weight decay 5e-4), lr 5e-4, halved every
+  10 epochs (so constant over 10 epochs), gradient norm clipped at 100. The checkpoint kept is the
+  one with the lowest validation NLL under the real prior, over both classes of the dev set.
 - **Prior radius:** the paper and `config.py` use R=5. The class default of R=1 and K=8 in
   `glow_model.py` is overridden by `build_model`.
 - **Zero-shot:** trained on real music only, with prior N(+R, I). Low likelihood means generated.
 - **Class-conditional:** the same network, trained on both classes. The label only selects the
   prior: real N(+R, I), generated N(−R, I). Inference uses the likelihood under the real prior.
 - **Licence and reuse:** MIT. The modules can be imported, but they depend on `transformers` and
-  a vendored `sonics` package for parts E3 does not use. Port `SpecNF` and the Glow modules into
-  `models/musicdet.py`, keep the MIT notice, and check one published number before our runs.
+  a vendored `sonics` package for parts E3 does not use. `SpecNF` and the Glow modules it uses are
+  ported into `src/aigm/models/musicdet.py` with the MIT notice. With the same weights the port
+  gives the same NLL as upstream's code for both priors (checked on 2026-12-07, difference 0).
+  The published number to check against is the zero-shot FakeMusicCaps mean EER, from E3 (a).

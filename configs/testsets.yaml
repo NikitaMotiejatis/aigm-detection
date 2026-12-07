@@ -38,5 +38,9 @@ musiccaps_vs_fma:
   splits: [splits/fmc_test.csv, splits/fma_test.csv]
   sources: [musiccaps, fma_small]
   label_by_source: {fma_small: 1}
+# E3 (b): FakeMusicCaps generated against FMA real, the real set the zero-shot FMA model knows.
+fmc_test_fma_real:
+  splits: [splits/fmc_test.csv, splits/fma_test.csv]
+  sources: [fakemusiccaps, fma_small]
 smoke_val: {splits: [splits/val.csv], sources: [synthetic]}
 smoke_test: {splits: [splits/test.csv], sources: [synthetic]}

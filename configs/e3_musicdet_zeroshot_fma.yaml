@@ -1,0 +1,42 @@
+# E3 (b): MusicDET zero-shot, trained on FMA small real train clips only. Validation: FMA real
+# against FakeMusicCaps generated (fma_val + fmc_val); the epoch is chosen by the mean NLL of the
+# FMA validation clips alone. Test on fmc_test (MusicCaps real, out of distribution for this
+# model) and on fmc_test_fma_real (FMA real), which separates dataset shift from detection.
+experiment: e3_musicdet_zeroshot_fma
+seed: 0
+device: auto
+processed_dir: ${oc.env:PROCESSED_DIR,data/processed}
+manifest: splits/CACHE.sha256
+
+data:
+  root: .
+  train: [splits/fma_train.csv]
+  val: [splits/fma_val.csv, splits/fmc_val.csv]
+  sources: [fma_small, fakemusiccaps]
+  train_real_only: true
+  train_generators: null
+  gain_db: 0                   # each 4 s crop is scaled to RMS 1 inside the model anyway
+  num_workers: 6
+
+model:
+  name: musicdet               # spec-nf with the settings of upstream build_model
+  k: 2                         # flow steps per band
+  global_k: 1                  # flow steps over the joined bands
+  hidden: 256
+  radius: 5.0                  # prior N(+R, I) real, N(-R, I) generated
+  eval_windows: 1              # 1 = centre 4 s crop, as upstream test.py
+
+train:                         # upstream train.py: Adam, L2 5e-4, lr 5e-4 constant, clip 100
+  optimizer: adam
+  schedule: constant
+  epochs: 10
+  batch_size: 64
+  eval_batch_size: 64
+  lr: 0.0005
+  weight_decay: 0.0005
+  grad_clip: 100
+  patience: 10                 # upstream has no early stopping
+  amp: false                   # the flow runs in float32
+
+eval:
+  n_boot: 1000
