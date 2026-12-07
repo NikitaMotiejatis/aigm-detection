@@ -398,11 +398,19 @@ low to high; columns: 10 s), with the detection score as the target. Methods:
 - occlusion with half-overlapping 16-mel-band x 32-frame patches, whole bands of 4 mel bands,
   and 1 s segments.
 
-The deletion test zeroes the top 5-50 % of pixels by attribution and compares the score drop
-with random deletion; a method passes for a model when the 95 % interval of the difference is
-above 0. Each model's run in `e6_attribution` stores the per-clip row and column profiles,
-deletion curves, mean maps per group and generator, and full maps of a few examples. A full
-ResNet18 run (about 3,000 clips) takes about 20 minutes on a 12 GB GPU (0.42 s per clip).
+The deletion test zeroes the top 5-50 % of 16 x 16 regions (about 9 mel bands x 0.7 s), ranked by
+mean attribution, and compares the score drop with deleting random regions of the same size. A
+method passes for a model when the 95 % interval of the difference is above 0. Regions, not
+pixels: scattered zero pixels are a texture the model never saw, so pixel-wise random deletion
+hurts the score more than most maps do and fails every coarse method (measured on 32 clips:
+random 20.7 against Grad-CAM 6.3 per pixel; 5.1 against 5.9 per 16 x 16 region).
+
+Each model's run in `e6_attribution` stores the per-clip row and column profiles, deletion
+curves, mean maps per group and generator, and full maps of a few examples. Occlusion and
+deletion batch every (clip, mask) pair into forward passes of `forward_batch` inputs in mixed
+precision (as in evaluation); IG and Grad-CAM run in float32 with `batch_size` clips. A full
+ResNet18 run (about 3,000 clips) takes about 13 minutes on the 12 GB GPU (0.25 s per clip, GPU
+91-99 % busy); on the 8 GB machine lower `forward_batch` if it runs out of memory.
 
 `aggregate` uses only the methods that pass, per model. It turns the profiles into the share of
 attribution per band (0-250 Hz, 250-500 Hz, 0.5-1, 1-2, 2-4, 4-6 and 6-7 kHz), per second, and

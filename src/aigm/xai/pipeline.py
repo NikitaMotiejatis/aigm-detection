@@ -103,7 +103,8 @@ def mean_input(model, loaded: Loaded, paths: DataPaths, count: int, seed: int,
 
 def settings_from(cfg: DictConfig) -> Settings:
     a = cfg.attribution
-    return Settings(batch_size=int(a.batch_size), ig_steps=int(a.ig_steps),
+    return Settings(batch_size=int(a.batch_size), forward_batch=int(a.forward_batch),
+                    amp=bool(a.amp), deletion_block=int(a.deletion_block), ig_steps=int(a.ig_steps),
                     ig_max_steps=int(a.ig_max_steps), ig_tolerance=float(a.ig_tolerance),
                     patch=tuple(a.patch), patch_stride=tuple(a.patch_stride),
                     band_rows=int(a.band_rows), segments=int(a.segments),

@@ -38,7 +38,9 @@ groups:
 # On the 224 x 224 standardised log-mel input of the backbone (rows: 128 mel bands 20 Hz-7 kHz,
 # low to high; columns: 10 s). Target: the detection score, logit(generated) - logit(real).
 attribution:
-  batch_size: 32
+  batch_size: 32              # clips per step; also the gradient batch of IG (8 GB on B)
+  forward_batch: 256          # inputs per forward pass of occlusion and deletion
+  amp: true                   # mixed precision for those passes, as in evaluation; IG and Grad-CAM float32
   ig_steps: 64
   ig_max_steps: 256           # steps double while the convergence error exceeds the tolerance
   ig_tolerance: 0.05
@@ -47,6 +49,9 @@ attribution:
   patch_stride: [14, 11]      # half-overlapping
   band_rows: 7                # whole-band occlusion: 4 mel bands over all time
   segments: 10                # whole-segment occlusion: 1 s over all frequencies
+  # deletion test: the top fractions of 16 x 16 regions (about 9 mel bands x 0.7 s), ranked by
+  # mean attribution, set to 0; random deletion removes random regions of the same size
+  deletion_block: 16
   deletion_fractions: [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5]
   random_orders: 3
 

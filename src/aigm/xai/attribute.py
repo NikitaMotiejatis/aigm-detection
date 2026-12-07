@@ -5,6 +5,8 @@ makes from the waveform (rows: mel bands from 20 Hz to 7 kHz, low to high; colum
 target is the detection score, logit(generated) - logit(real), so positive attribution is
 evidence for "generated". The occlusion and deletion baseline is 0, the clip's mean after
 standardisation; a silent clip also maps to 0, so it is the "silence" baseline of IG too.
+Forward-only passes (occlusion, deletion) may run in mixed precision, as the evaluation does;
+gradients (Grad-CAM, IG) are computed in float32.
 
 Methods (names used in every output):
   gradcam        Grad-CAM on the last convolutional block, upsampled bilinearly
@@ -23,6 +25,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 import torch
+import torch.nn.functional as F
 from captum.attr import IntegratedGradients, LayerAttribution, LayerGradCam
 from torch import nn
 
@@ -72,23 +75,30 @@ def occlusion_masks(size: int, patch, stride, band_rows: int,
     }
 
 
+def forward(head: nn.Module, x: torch.Tensor, amp: bool) -> torch.Tensor:
+    with torch.autocast(x.device.type, enabled=amp and x.device.type == "cuda"):
+        return head(x).float()
+
+
 @torch.no_grad()
-def occlusion(head: nn.Module, x: torch.Tensor, masks, batch_size: int) -> torch.Tensor:
-    """Per pixel: mean over the occlusions covering it of score(x) - score(x occluded)."""
-    base = head(x)
-    total, count = torch.zeros_like(x), torch.zeros_like(x[:1])
-    for r0, r1, c0, c1 in masks:
-        count[..., r0:r1, c0:c1] += 1
-    for i in range(len(x)):
-        for start in range(0, len(masks), batch_size):
-            chunk = masks[start : start + batch_size]
-            copies = x[i : i + 1].repeat(len(chunk), 1, 1, 1)
-            for j, (r0, r1, c0, c1) in enumerate(chunk):
-                copies[j, :, r0:r1, c0:c1] = 0
-            drop = base[i] - head(copies)
-            for j, (r0, r1, c0, c1) in enumerate(chunk):
-                total[i, :, r0:r1, c0:c1] += drop[j]
-    return total / count.clamp_min(1)
+def occlusion(head: nn.Module, x: torch.Tensor, masks, batch_size: int,
+              amp: bool = False) -> torch.Tensor:  # fmt: skip
+    """Per pixel: mean over the occlusions covering it of score(x) - score(x occluded).
+
+    Every (clip, occlusion) pair is one input; pairs are batched across clips and occlusions.
+    """
+    hole = torch.zeros(len(masks), 1, *x.shape[-2:], device=x.device)
+    for j, (r0, r1, c0, c1) in enumerate(masks):
+        hole[j, :, r0:r1, c0:c1] = 1
+    base = forward(head, x, amp)
+    total = torch.zeros_like(x)
+    pairs = len(x) * len(masks)
+    for start in range(0, pairs, batch_size):
+        idx = torch.arange(start, min(start + batch_size, pairs), device=x.device)
+        clip, mask = idx // len(masks), idx % len(masks)
+        drop = base[clip] - forward(head, x[clip] * (1 - hole[mask]), amp)
+        total.index_add_(0, clip, drop.view(-1, 1, 1, 1) * hole[mask])
+    return total / hole.sum(0).clamp_min(1)
 
 
 def integrated_gradients(head: nn.Module, x: torch.Tensor, baseline: torch.Tensor, steps: int,
@@ -126,24 +136,33 @@ def gradcam(head: nn.Module, x: torch.Tensor, layer: nn.Module) -> torch.Tensor:
 
 @torch.no_grad()
 def deletion_curves(head: nn.Module, x: torch.Tensor, maps: torch.Tensor, fractions,
-                    orders: torch.Tensor | None = None) -> np.ndarray:  # fmt: skip
-    """Score drop after setting the top `fractions` of pixels to 0, per clip and fraction.
+                    block: int = 16, orders: torch.Tensor | None = None, batch_size: int = 256,
+                    amp: bool = False) -> np.ndarray:  # fmt: skip
+    """Score drop after setting the top `fractions` of `block` x `block` regions to 0.
 
-    Pixels are ranked by signed attribution (most evidence for "generated" first); with `orders`
-    (one permutation of the pixel indices per clip) the ranking is given instead (random test).
+    Regions are ranked by their mean signed attribution (most evidence for "generated" first);
+    with `orders` (a permutation of the region indices per clip) the ranking is given instead
+    (random deletion). Regions rather than pixels: scattered zero pixels are a texture the model
+    never saw, which makes random deletion look effective and penalises coarse maps.
     """
-    n_pix = x[0].numel()
-    base = head(x)
+    size = x.shape[-1]
+    if size % block or x.shape[-2] != size:
+        raise ValueError(f"block {block} does not tile a {size} x {size} input")
+    n = size // block
     if orders is None:
-        orders = torch.argsort(-maps.flatten(1), dim=1, stable=True)
-    counts = [int(round(f * n_pix)) for f in fractions]
-    out = np.zeros((len(x), len(fractions)))
-    for i in range(len(x)):
-        copies = x[i : i + 1].repeat(len(counts), 1, 1, 1).flatten(1)
-        for j, k in enumerate(counts):
-            copies[j, orders[i, :k]] = 0
-        out[i] = (base[i] - head(copies.view(len(counts), *x.shape[1:]))).cpu().numpy()
-    return out
+        orders = torch.argsort(-F.avg_pool2d(maps, block).flatten(1), dim=1, stable=True)
+    counts = [int(round(f * n * n)) for f in fractions]
+    keep = torch.ones(len(x), len(counts), n * n, device=x.device)
+    for j, k in enumerate(counts):
+        keep[:, j].scatter_(1, orders[:, :k], 0)
+    keep = F.interpolate(keep.view(-1, 1, n, n), scale_factor=block, mode="nearest")
+    base = forward(head, x, amp)
+    scores = torch.empty(len(keep), device=x.device)
+    for start in range(0, len(keep), batch_size):
+        part = slice(start, start + batch_size)
+        clip = torch.arange(len(keep), device=x.device)[part] // len(counts)
+        scores[part] = forward(head, x[clip] * keep[part], amp)
+    return (base.repeat_interleave(len(counts)) - scores).view(len(x), -1).cpu().numpy()
 
 
 def normalised(maps: torch.Tensor) -> torch.Tensor:
@@ -161,7 +180,10 @@ def entropy(p: torch.Tensor) -> np.ndarray:
 
 @dataclass
 class Settings:
-    batch_size: int = 32
+    batch_size: int = 32          # clips per step, and the gradient batch of IG
+    forward_batch: int = 256      # inputs per forward pass of occlusion and deletion
+    amp: bool = True              # mixed precision for those forward passes (CUDA only)
+    deletion_block: int = 16
     ig_steps: int = 64
     ig_max_steps: int = 256
     ig_tolerance: float = 0.05
@@ -228,23 +250,26 @@ def attribute_cases(model: Detector, cases: pd.DataFrame, waves: np.ndarray,
                 bs)  # fmt: skip
             extra[f"{name}_steps"][idx], extra[f"{name}_error"][idx] = used, err
         for name, mask_list in masks.items():
-            maps[name] = occlusion(head, x, mask_list, bs)
+            maps[name] = occlusion(head, x, mask_list, settings.forward_batch, settings.amp)
         for j, name in enumerate(METHODS):
             p = normalised(maps[name])
             rows[idx, j] = p.sum(dim=3)[:, 0].cpu().numpy()
             cols[idx, j] = p.sum(dim=2)[:, 0].cpu().numpy()
             ent[name][idx] = entropy(p)
-            deletion[idx, j] = deletion_curves(head, x, maps[name], settings.deletion_fractions)
+            deletion[idx, j] = deletion_curves(head, x, maps[name], settings.deletion_fractions,
+                                               settings.deletion_block, None,
+                                               settings.forward_batch, settings.amp)  # fmt: skip
             for i, k in zip(idx, keys[idx], strict=True):
                 key = f"{k}|{name}"
                 sums[key] = sums.get(key, 0) + p[i - start, 0].cpu()
                 counts[key] = counts.get(key, 0) + 1
         random_drop = np.zeros((len(idx), f))
+        regions = (size // settings.deletion_block) ** 2
         for _ in range(settings.random_orders):
-            orders = torch.stack([torch.randperm(x[0].numel(), generator=rng)
-                                  for _ in idx]).to(device)  # fmt: skip
+            orders = torch.stack([torch.randperm(regions, generator=rng) for _ in idx]).to(device)
             random_drop += deletion_curves(head, x, maps["gradcam"], settings.deletion_fractions,
-                                           orders)  # fmt: skip
+                                           settings.deletion_block, orders,
+                                           settings.forward_batch, settings.amp)  # fmt: skip
         deletion[idx, m] = random_drop / settings.random_orders
         for i in idx:
             if int(cases["case_id"].iloc[i]) in example_ids:

@@ -166,10 +166,39 @@ def test_deletion_by_attribution_beats_random_for_occlusion(model):
     head = ScoreHead(model.backbone).eval()
     x = torch.randn(2, 1, 224, 224)
     maps = occlusion(head, x, occlusion_masks(224, (28, 28), (14, 14), 7, 10)["occ_patch"], 16)
-    best = deletion_curves(head, x, maps, [0.1, 0.3])
-    orders = torch.stack([torch.randperm(224 * 224) for _ in range(2)])
-    random = deletion_curves(head, x, maps, [0.1, 0.3], orders)
+    best = deletion_curves(head, x, maps, [0.1, 0.3], block=16)
+    orders = torch.stack([torch.randperm(14 * 14) for _ in range(2)])
+    random = deletion_curves(head, x, maps, [0.1, 0.3], block=16, orders=orders)
     assert best.shape == (2, 2) and best.mean() > random.mean()
+    with pytest.raises(ValueError, match="tile"):
+        deletion_curves(head, x, maps, [0.1], block=15)
+
+
+def test_deletion_removes_whole_ranked_blocks(model):
+    head = ScoreHead(model.backbone).eval()
+    x = torch.randn(1, 1, 224, 224)
+    maps = torch.zeros_like(x)
+    maps[..., :16, :16] = 1  # one region carries all attribution
+    removed = x.clone()
+    removed[..., :16, :16] = 0
+    drop = deletion_curves(head, x, maps, [1 / 196], block=16)[0, 0]
+    expected = (head(x) - head(removed)).item()
+    assert drop == pytest.approx(expected, abs=1e-5)
+
+
+def test_vectorised_occlusion_equals_a_loop(model):
+    head = ScoreHead(model.backbone).eval()
+    x = torch.randn(2, 1, 224, 224)
+    masks = [(0, 112, 0, 224), (56, 168, 0, 112), (0, 224, 100, 224)]
+    out = occlusion(head, x, masks, batch_size=4)
+    total, count = torch.zeros_like(x), torch.zeros_like(x)
+    with torch.no_grad():
+        for r0, r1, c0, c1 in masks:
+            y = x.clone()
+            y[..., r0:r1, c0:c1] = 0
+            total[..., r0:r1, c0:c1] += (head(x) - head(y)).view(-1, 1, 1, 1)
+            count[..., r0:r1, c0:c1] += 1
+    assert torch.allclose(out, total / count.clamp_min(1), atol=1e-5)
 
 
 def test_attribute_cases_outputs(model):
@@ -180,8 +209,9 @@ def test_attribute_cases_outputs(model):
                           "clip_score": 0.0})  # fmt: skip
     t = np.arange(160_000) / 16000
     waves = np.stack([0.1 * np.sin(2 * np.pi * f * t) for f in (220, 440, 880)]).astype(np.float32)
-    s = Settings(batch_size=2, ig_steps=4, ig_max_steps=8, patch=(56, 56), patch_stride=(56, 56),
-                 band_rows=56, segments=2, deletion_fractions=(0.1, 0.5), random_orders=1)
+    s = Settings(batch_size=2, forward_batch=16, ig_steps=4, ig_max_steps=8, patch=(56, 56),
+                 patch_stride=(56, 56), band_rows=56, segments=2, deletion_fractions=(0.1, 0.5),
+                 random_orders=1)
     r = attribute_cases(model, cases, waves, torch.zeros(1, 1, 224, 224), s,
                         torch.device("cpu"), {1})  # fmt: skip
     assert r.rows.shape == (n, len(METHODS), 224) and r.deletion.shape == (n, len(METHODS) + 1, 2)
