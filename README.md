@@ -308,6 +308,38 @@ detected there. Report both. The diagnostic `e3_musicdet_nolowpass` trains (a) o
 converted without the 7.2 kHz low-pass and with all bins up to 8 kHz; its perturbed sets break
 decision 2 on purpose and are used for nothing else.
 
+### Cross-dataset evaluation on Echoes (E4)
+
+```bash
+# registry names the suite expects (machine A, after the training sweeps)
+uv run aigm register e3_musicdet_zeroshot_musiccaps --suffix zeroshot-musiccaps
+uv run aigm register e3_musicdet_zeroshot_fma --suffix zeroshot-fma
+uv run aigm register e3_musicdet_classcond --suffix classcond
+uv run aigm register e7_codec_matched --suffix fmc-codec
+# machine B: every model in configs/e4_echoes.yaml on echoes, echoes_vs_musiccaps, echoes_vs_fma
+uv run aigm eval --suite configs/e4_echoes.yaml
+uv run aigm eval --model resnet18-fmc --model smallcnn-fmc --testset echoes --log-experiment e4_echoes
+# format check (machine A, needs data/raw/): Echoes musicgen WAV through MP3 128 kbps
+uv run aigm perturb echoes_musicgen_mp3
+uv run aigm eval --suite configs/e4_echoes.yaml --testset echoes_musicgen_mp3
+```
+
+`--suite` runs a list of registry models on a list of test sets and logs everything to the
+suite's experiment. Models not in the registry yet are skipped and named at the end (exit code
+1), so the command can be repeated as models arrive; models already done are evaluated again.
+Echoes has no real class: on `echoes` the useful number is `<generator>/tpr`, the share of tracks
+called generated at the model's validation threshold. `echoes_vs_musiccaps` and `echoes_vs_fma`
+add a real pool for EER and AUC; report them separately. A track's score is the mean of its up
+to six windows, and the EER interval resamples the source tracks Echoes generated from.
+
+Test sets with `groups` log `<breakdown>/<group>/{eer,auc,tpr}` for groups of generated
+tracks against all real ones: `format/{mp3,wav}` (only `musicgen` is WAV), `family/{known,
+unseen}` (`known`: musicgen, audioldm and stableaudio, whose relatives are in FakeMusicCaps)
+and `type/{TTA,ATA}` (text-to-audio or audio-to-audio, from the manifest). The format check
+re-encodes the `musicgen` tracks as the other generators are delivered (MP3 128 kbps, checked
+with ffprobe) and scores them against the same tracks as WAV (`echoes_musicgen`), logging the
+flip rate. The codec transform starts from `data/raw/`, so this set is built and scored on A.
+
 ### Backup and read-only mirror
 
 ```bash

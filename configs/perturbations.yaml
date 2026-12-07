@@ -53,3 +53,13 @@ lowpass6500:
   stopband_hz: 6700
   splits: [splits/fmc_train.csv, splits/fmc_val.csv, splits/fmc_test.csv]
   sources: [fakemusiccaps, musiccaps]
+# E4 format check: Echoes musicgen is the only WAV generator; the others are MP3 128 kbps
+# (checked with ffprobe). Its tracks go through MP3 128 kbps from the raw file, then the usual
+# conversion, so they take the path of the MP3 generators. Needs data/raw/, so machine A.
+echoes_musicgen_mp3:
+  transform: codec
+  codecs: [mp3]
+  bitrate: 128k
+  splits: [splits/echoes_test.csv]
+  sources: [echoes]
+  generators: [musicgen]

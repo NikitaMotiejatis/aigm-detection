@@ -28,8 +28,34 @@ from aigm.train import (
 )
 
 
-def metrics_for(clips: pd.DataFrame, threshold: float, n_boot: int, seed: int) -> dict[str, float]:
-    """Overall and per-generator metrics on track-averaged scores."""
+def group_metrics(tracks: pd.DataFrame, threshold: float, groups) -> dict[str, float]:
+    """EER, AUC and TPR of groups of generated tracks against all real tracks (E4 breakdowns).
+
+    `groups` maps a breakdown name to either a column of the clip table (`type: variant` splits
+    Echoes into TTA and ATA) or to {group: [generators]}, which must cover every generator.
+    Metrics are named `<breakdown>/<group>/<metric>`; EER and AUC are NaN without real tracks.
+    """
+    real, generated = tracks[tracks["label"] == 0], tracks[tracks["label"] == 1]
+    result = {}
+    for breakdown, spec in groups.items():
+        if isinstance(spec, str):
+            names = generated[spec]
+        else:
+            lookup = {g: group for group, members in spec.items() for g in members}
+            names = generated["generator"].map(lookup)
+            if names.isna().any():
+                missing = sorted(set(generated.loc[names.isna(), "generator"]))
+                raise ValueError(f"breakdown '{breakdown}' does not place generators {missing}")
+        for group, part in generated.groupby(names):
+            both = pd.concat([real, part])
+            one = summarise(both["label"], both["score"], threshold)
+            result |= {f"{breakdown}/{group}/{k}": one[k] for k in ("eer", "auc", "tpr")}
+    return result
+
+
+def metrics_for(clips: pd.DataFrame, threshold: float, n_boot: int, seed: int,
+                groups=None) -> dict[str, float]:  # fmt: skip
+    """Overall and per-generator metrics on track-averaged scores, and `groups` breakdowns."""
     tracks = average_per_track(clips)
     labels, scores = tracks["label"].to_numpy(), tracks["score"].to_numpy()
     result = summarise(labels, scores, threshold)
@@ -49,6 +75,8 @@ def metrics_for(clips: pd.DataFrame, threshold: float, n_boot: int, seed: int) -
     if per_generator:  # the mean over generators is how MusicDET's Table 1 summarises
         result["generator_mean_eer"] = float(np.mean([e for e, _ in per_generator]))
         result["generator_mean_eer_best_direction"] = float(np.mean([b for _, b in per_generator]))
+    if groups:
+        result |= group_metrics(tracks, threshold, groups)
     return result
 
 
@@ -123,7 +151,8 @@ def evaluate_run(
                          int(cfg.seed))  # fmt: skip
     clips = clip_scores(dataset, predict(model, loader, device, bool(cfg.train.amp)))
     threshold = float(checkpoint["val_threshold"])
-    result = metrics_for(clips, threshold, int(cfg.eval.n_boot), int(cfg.seed))
+    result = metrics_for(clips, threshold, int(cfg.eval.n_boot), int(cfg.seed),
+                         testsets[testset].get("groups"))  # fmt: skip
     if baseline:
         base_set, _, _ = testset_dataset(testsets, baseline, paths)
         base_loader = make_loader(base_set, cfg.train.eval_batch_size, int(cfg.data.num_workers),

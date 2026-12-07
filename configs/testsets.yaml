@@ -1,17 +1,47 @@
 # Named test sets for `aigm eval --testset <name>`. Split paths are relative to `data.root`.
 # `generators: null` keeps all; real clips are always kept. Echoes has no real class of its own.
 # `perturbation` reads a source from a perturbed set (configs/perturbations.yaml), `baseline`
-# adds flip rates against another test set, `label_by_source` relabels whole sources.
+# adds flip rates against another test set, `label_by_source` relabels whole sources, `groups`
+# adds breakdowns of the generated tracks (E4).
 fmc_val: {splits: [splits/fmc_val.csv], sources: [fakemusiccaps, musiccaps]}
 fmc_test: {splits: [splits/fmc_test.csv], sources: [fakemusiccaps, musiccaps]}
 fma_test: {splits: [splits/fma_test.csv], sources: [fma_small]}
-echoes: {splits: [splits/echoes_test.csv], sources: [echoes]}
+# E4. `groups` adds metrics per group of generated tracks: `<breakdown>/<group>/{eer,auc,tpr}`.
+# A breakdown is a column of the clip table (`variant`: TTA or ATA for Echoes) or a mapping
+# that places every generator. `known` have a relative in FakeMusicCaps (MusicGen_medium,
+# audioldm2, stable_audio_open); every Echoes generator is MP3 except musicgen (WAV).
+echoes:
+  splits: [splits/echoes_test.csv]
+  sources: [echoes]
+  groups: &echoes_groups
+    format:
+      mp3: [acestep, audioldm, brev, diffrhythm, elevenlabs, mubert, producer, songgen,
+            stableaudio, suno, udio]
+      wav: [musicgen]
+    family:
+      known: [musicgen, audioldm, stableaudio]
+      unseen: [acestep, brev, diffrhythm, elevenlabs, mubert, producer, songgen, suno, udio]
+    type: variant
 echoes_vs_musiccaps:
   splits: [splits/echoes_test.csv, splits/fmc_test.csv]
   sources: [echoes, musiccaps]
+  groups: *echoes_groups
 echoes_vs_fma:
   splits: [splits/echoes_test.csv, splits/fma_test.csv]
   sources: [echoes, fma_small]
+  groups: *echoes_groups
+# E4 format check: the musicgen WAV tracks re-encoded to MP3 128 kbps (aigm perturb
+# echoes_musicgen_mp3, machine A), against the same tracks as WAV, with MusicCaps test as real.
+echoes_musicgen:
+  splits: [splits/echoes_test.csv, splits/fmc_test.csv]
+  sources: [echoes, musiccaps]
+  generators: [musicgen]
+echoes_musicgen_mp3:
+  splits: [splits/echoes_test.csv, splits/fmc_test.csv]
+  sources: [echoes, musiccaps]
+  generators: [musicgen]
+  perturbation: {echoes: echoes_musicgen_mp3}
+  baseline: echoes_musicgen
 # E7 codec control: C0 is fmc_test; C1 transcodes the generated clips, C2 both classes.
 fmc_test_c1_aac:
   splits: [splits/fmc_test.csv]

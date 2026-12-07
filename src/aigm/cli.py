@@ -83,20 +83,43 @@ def _eval(args: argparse.Namespace) -> int:
     from aigm import tracking
     from aigm.evaluate import evaluate_run
 
-    if args.runs_of:
+    testsets, log_experiment = list(args.testset or []), args.log_experiment
+    if args.suite:
+        from omegaconf import OmegaConf
+
+        suite = OmegaConf.load(args.suite)
+        tracking.pull()
+        targets, missing = [], []
+        for model in map(str, suite.models):  # the suite goes on while models are still missing
+            try:
+                tracking.cached_model(model)
+                targets.append((None, model))
+            except FileNotFoundError:
+                missing.append(model)
+        testsets = testsets or [str(t) for t in suite.testsets]
+        log_experiment = log_experiment or suite.experiment
+    elif args.runs_of:
         targets = [(run_id, None) for run_id in tracking.finished_train_runs(args.runs_of)]
         if not targets:
             print(f"no finished clean training runs in '{args.runs_of}'")
             return 1
+    elif args.model:
+        targets = [(None, m) for m in args.model]
     else:
-        targets = [(args.run_id, args.model)]
+        targets = [(args.run_id, None)]
+    if not testsets:
+        print("no test set: give --testset, or --suite with `testsets`")
+        return 2
     for run_id, model in targets:
-        for testset in args.testset:
+        for testset in testsets:
             print(f"== {model or run_id} on {testset}", flush=True)
             result = evaluate_run(run_id, testset, args.testsets, args.overrides, model,
-                                  args.log_experiment)  # fmt: skip
+                                  log_experiment)  # fmt: skip
             for name, value in result.items():
                 print(f"{name}: {value:.6f}")
+    if args.suite and missing:
+        print(f"not in the registry or the model cache, skipped: {', '.join(missing)}")
+        return 1
     return 0
 
 
@@ -202,11 +225,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("eval", help="evaluate a run's checkpoint on named test sets")
     which = p.add_mutually_exclusive_group(required=True)
     which.add_argument("--run", dest="run_id", help="MLflow run id of training")
-    which.add_argument("--model", help="registry model, `name` or `name/version`")
     which.add_argument("--runs-of", metavar="EXPERIMENT",
                        help="every finished clean training run of an experiment")
-    p.add_argument("--testset", required=True, action="append",
-                   help="test set name; repeat for several")
+    which.add_argument("--suite", metavar="FILE",
+                       help="registry models x test sets of an evaluation-only experiment "
+                            "(configs/e4_echoes.yaml); models not cached yet are skipped")
+    which.add_argument("--model", action="append",
+                       help="registry model, `name` or `name/version`; repeat for several")
+    p.add_argument("--testset", action="append",
+                   help="test set name; repeat for several (with --suite: instead of its list)")
     p.add_argument("--testsets", default="configs/testsets.yaml")
     p.add_argument("--log-experiment", default=None,
                    help="MLflow experiment for the results (default: that of the training run)")
