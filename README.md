@@ -340,6 +340,32 @@ re-encodes the `musicgen` tracks as the other generators are delivered (MP3 128 
 with ffprobe) and scores them against the same tracks as WAV (`echoes_musicgen`), logging the
 flip rate. The codec transform starts from `data/raw/`, so this set is built and scored on A.
 
+### Robustness to audio manipulations (E5)
+
+```bash
+uv run aigm perturb 'e5_*'                       # 19 sets from the processed cache; either machine
+uv run aigm eval --suite configs/e5_robustness.yaml   # machine B: E1, E3 and E7 registry models
+```
+
+Each `e5_*` set is the E1-E3 test split (FakeMusicCaps + MusicCaps test) with both classes put
+through one manipulation: pitch shift ±1 and ±2 semitones, time stretch to 0.8, 0.9, 1.1 and 1.2
+times the speed (then cropped, or padded with silence, to 10 s), a low shelf +6 dB at 200 Hz, a
+high shelf -6 dB at 4 kHz, a first-order low-pass at 4 kHz, a small-room and a large-hall reverb
+(pedalboard), white noise at 30, 20 and 10 dB SNR, and MP3, AAC and Opus at 64 kbps (ffmpeg).
+The `effect` transform starts from the processed cache, so it needs no `data/raw/`: it applies the
+manipulation at 16 kHz and then converts as `aigm prepare` does (crop or pad, the common
+low-pass, RMS level, 16 bit), as if the manipulated audio had been given to the detector.
+Everything is deterministic; the noise is seeded by the clip id, so a rebuild is identical.
+The parameters are in `configs/perturbations.yaml`; `aigm perturb` takes a name, a pattern such
+as `'e5_*'` or `all`.
+
+The suite scores `fmc_test` and every `e5_*` test set. A test set with a baseline (here
+`fmc_test`) logs `baseline_eer`, `eer_change` (EER on the manipulated set minus the clean EER),
+`flip_rate_generated` and `flip_rate_real` (share of tracks whose decision at the validation
+threshold changes, by class), per-generator flip rates, and stores the artifact
+`flips/<testset>_flips.csv` with the clean and manipulated score of every track: the flipped
+tracks are the input to E6.
+
 ### Backup and read-only mirror
 
 ```bash

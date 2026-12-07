@@ -1,0 +1,35 @@
+# E5: robustness to audio manipulations, evaluation only (machine B, decision 13).
+# Build the sets first (`aigm perturb e5_pitch_up1` ... or one loop, see README), then run
+# `aigm eval --suite configs/e5_robustness.yaml`. Each e5_* test set is fmc_test with both
+# classes manipulated; it also scores fmc_test and logs flip_rate_{generated,real},
+# baseline_eer, eer_change and the flipped tracks (artifact `flips`, input to E6).
+experiment: e5_robustness
+models:
+  - resnet18-fmc                  # E1
+  - mobilenet_v2-fmc
+  - smallcnn-fmc
+  - musicdet-zeroshot-musiccaps   # E3 (a)
+  - musicdet-zeroshot-fma         # E3 (b)
+  - musicdet-classcond            # E3 (c)
+  - resnet18-fmc-codec            # E7 part 2, codec-matched
+testsets:
+  - fmc_test
+  - e5_pitch_up1
+  - e5_pitch_up2
+  - e5_pitch_down1
+  - e5_pitch_down2
+  - e5_stretch_080
+  - e5_stretch_090
+  - e5_stretch_110
+  - e5_stretch_120
+  - e5_lowshelf_200
+  - e5_highshelf_4k
+  - e5_lowpass_4k
+  - e5_reverb_room
+  - e5_reverb_hall
+  - e5_noise_30db
+  - e5_noise_20db
+  - e5_noise_10db
+  - e5_mp3_64k
+  - e5_aac_64k
+  - e5_opus_64k

@@ -124,16 +124,19 @@ def _eval(args: argparse.Namespace) -> int:
 
 
 def _perturb(args: argparse.Namespace) -> int:
+    from fnmatch import fnmatchcase
+
     from omegaconf import OmegaConf
 
     from aigm.data.perturb import perturb
 
     specs = OmegaConf.load(args.perturbations)
-    names = list(specs) if args.name == "all" else [args.name]
+    pattern = "*" if args.name == "all" else args.name
+    names = [n for n in specs if fnmatchcase(n, pattern)]
+    if not names:
+        print(f"no perturbation '{args.name}' in {args.perturbations}; have {sorted(specs)}")
+        return 1
     for name in names:
-        if name not in specs:
-            print(f"no perturbation '{name}' in {args.perturbations}; have {sorted(specs)}")
-            return 1
         counts = perturb(name, specs[name], _config(args), force=args.force, workers=args.workers)
         print(f"{name}: " + ", ".join(f"{s} {n} clips" for s, n in counts.items()), flush=True)
     return 0
@@ -215,7 +218,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=_train)
 
     p = sub.add_parser("perturb", help="build a perturbed copy of test or training clips")
-    p.add_argument("name", help="entry of the perturbations file, or `all`")
+    p.add_argument("name", help="entry of the perturbations file, a pattern such as 'e5_*', "
+                                "or `all`")
     p.add_argument("--perturbations", default="configs/perturbations.yaml")
     p.add_argument("--force", action="store_true", help="replace an existing perturbed set")
     p.add_argument("--workers", type=int, default=None)

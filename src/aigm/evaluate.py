@@ -80,15 +80,24 @@ def metrics_for(clips: pd.DataFrame, threshold: float, n_boot: int, seed: int,
     return result
 
 
-def flip_rates(base: pd.DataFrame, perturbed: pd.DataFrame, threshold: float) -> dict[str, float]:
-    """Share of tracks whose decision at `threshold` differs between two scorings of one set."""
+def flip_table(base: pd.DataFrame, perturbed: pd.DataFrame, threshold: float) -> pd.DataFrame:
+    """Tracks scored on the baseline and on the perturbed set, with `flip` and `shift` (E5, E6)."""
     after = average_per_track(perturbed)[["track_id", "score"]]
     both = average_per_track(base).merge(after, on="track_id", suffixes=("_base", ""))
     if len(both) != len(after):
         raise ValueError("the baseline test set does not contain the same tracks")
     both["flip"] = (both["score_base"] >= threshold) != (both["score"] >= threshold)
     both["shift"] = both["score"] - both["score_base"]
-    result = {}
+    return both
+
+
+def flip_rates(base: pd.DataFrame, perturbed: pd.DataFrame, threshold: float) -> dict[str, float]:
+    """Share of tracks whose decision at `threshold` differs between two scorings of one set,
+    the baseline's EER and the change of the EER against it."""
+    both = flip_table(base, perturbed, threshold)
+    base_eer = eer(both["label"], both["score_base"])[0]
+    change = eer(both["label"], both["score"])[0] - base_eer
+    result = {"baseline_eer": base_eer, "eer_change": change}
     for label, name in ((1, "generated"), (0, "real")):
         part = both[both["label"] == label]
         if len(part):
@@ -153,12 +162,14 @@ def evaluate_run(
     threshold = float(checkpoint["val_threshold"])
     result = metrics_for(clips, threshold, int(cfg.eval.n_boot), int(cfg.seed),
                          testsets[testset].get("groups"))  # fmt: skip
+    flips = None
     if baseline:
         base_set, _, _ = testset_dataset(testsets, baseline, paths)
         base_loader = make_loader(base_set, cfg.train.eval_batch_size, int(cfg.data.num_workers),
                                   device, int(cfg.seed))  # fmt: skip
         base = clip_scores(base_set, predict(model, base_loader, device, bool(cfg.train.amp)))
         result |= flip_rates(base, clips, threshold)
+        flips = flip_table(base, clips, threshold)
 
     experiment = log_experiment or cfg.experiment
     tags = tracking.run_tags("eval", device, cache_hash, files)
@@ -175,9 +186,13 @@ def evaluate_run(
     with tempfile.TemporaryDirectory() as tmp:
         scores = Path(tmp) / f"{testset}.csv"
         clips.to_csv(scores, index=False)
+        artifacts = {"scores": scores}
+        if flips is not None:  # per track, baseline and perturbed score: the flips for E6
+            artifacts["flips"] = Path(tmp) / f"{testset}_flips.csv"
+            flips.to_csv(artifacts["flips"], index=False)
         metrics = {k: v for k, v in result.items() if np.isscalar(v)}
         entry = tracking.write_outbox(experiment, f"eval-{testset}-{run_id[:8]}", tags, params,
-                                      metrics, {"scores": scores})  # fmt: skip
+                                      metrics, artifacts)  # fmt: skip
     uploaded, pending = tracking.sync()
     hint = f" (run `aigm sync` later; newest: {entry.name})" if pending else ""
     print(f"outbox: {uploaded} uploaded, {pending} pending{hint}", flush=True)
