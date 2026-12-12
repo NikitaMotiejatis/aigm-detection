@@ -154,8 +154,7 @@ figures:
   smoke: {table: smoke, label: EER (%)}
 """)
     out = tmp_path / "results"
-    assert main(["report", "--config", str(config), "--out", str(out), "--tables",
-                 "--copy-to", str(tmp_path / "thesis")]) == 0  # fmt: skip
+    assert main(["report", "--config", str(config), "--out", str(out), "--tables"]) == 0
     frame = load_results(out, ["smoke"])
     assert sorted(frame["kind"]) == ["eval", "train"]  # dirty run left out, one eval kept
     evals = frame[frame["kind"] == "eval"].iloc[0]
@@ -163,8 +162,8 @@ figures:
     assert evals["seed"] == "0" and evals["train_experiment"] == "smoke"
     assert evals["git_commit"] == "abc123" and evals["machine"] == "test-machine"
     assert "smoke_val.csv=" in evals["split_sha256"] or "val.csv=" in evals["split_sha256"]
-    assert (tmp_path / "thesis" / "tables" / "smoke.tex").exists()
-    assert (tmp_path / "thesis" / "figures" / "smoke.pdf").exists()
+    assert (out / "tables" / "smoke.tex").exists()
+    assert (out / "figures" / "smoke.pdf").exists()
     assert trace_problems(out, out / "tables") == []
 
 

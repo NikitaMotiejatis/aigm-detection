@@ -3,16 +3,16 @@
 from collections import Counter
 from pathlib import Path
 
-import pandas as pd
 import pytest
 from omegaconf import OmegaConf
 
 from aigm.config import load_config
+from aigm.data.sources import FMC_GENERATORS
 
 from .test_pipeline import load_submit
 
 REPO = Path(__file__).resolve().parents[1]
-GENERATORS = sorted(set(pd.read_csv(REPO / "splits" / "fmc_train.csv")["generator"]) - {"real"})
+GENERATORS = sorted(FMC_GENERATORS)
 
 
 def jobs(name: str):

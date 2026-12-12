@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Free disk space for the PyTorch layers
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Empty splits folder (split CSVs are not in git; local builds copy the real ones)
+        run: mkdir -p splits
       - name: Build the image (not pushed)
         run: >
           docker build

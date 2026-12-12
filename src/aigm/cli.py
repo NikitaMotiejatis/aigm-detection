@@ -264,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config(p)
     p.set_defaults(run=_prepare)
 
-    p = sub.add_parser("make-splits", help="write the split files (run once, then committed)")
+    p = sub.add_parser("make-splits", help="write the split files (run once; kept out of git)")
     p.add_argument("--force", action="store_true", help="replace existing split files")
     _add_config(p)
     p.set_defaults(run=_make_splits)
