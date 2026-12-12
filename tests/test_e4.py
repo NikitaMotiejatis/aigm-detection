@@ -54,6 +54,8 @@ def test_metrics_for_averages_windows_and_keeps_variant():
     assert "suno/tpr" in result and "format/wav/eer" in result
 
 
+@pytest.mark.skipif(not (REPO / "splits" / "echoes_test.csv").exists(),
+                    reason="split files are not in git; run `aigm make-splits`")
 def test_echoes_testsets_place_every_generator():
     testsets = OmegaConf.load(REPO / "configs" / "testsets.yaml")
     split = pd.read_csv(REPO / "splits" / "echoes_test.csv")

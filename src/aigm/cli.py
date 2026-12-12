@@ -207,6 +207,37 @@ def _register(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report(args: argparse.Namespace) -> int:
+    from omegaconf import OmegaConf
+
+    cfg = OmegaConf.load(args.config)
+    results = Path(args.out)
+    if not args.from_csv:
+        from aigm import tracking
+        from aigm.report.export import export
+
+        pending = tracking.pending_entries()
+        if pending:
+            print(f"refused: {len(pending)} results wait in {tracking.outbox_dir()}; "
+                  "run `aigm sync` first")  # fmt: skip
+            return 1
+        if not tracking.server_reachable():
+            print("MLflow server not reachable; use --from-csv to rebuild tables only")
+            return 1
+        for experiment, n in export(list(cfg.experiments), results).items():
+            print(f"{results / experiment}.csv: {n} runs")
+    if not (args.tables or args.from_csv):
+        return 0
+    from aigm.report.figures import build_figures
+    from aigm.report.tables import build_tables
+
+    traces = build_tables(cfg, results, results / "tables")
+    figures = build_figures(cfg, traces, results / "figures")
+    print(f"{results / 'tables'}: {len(traces)} tables; {results / 'figures'}: "
+          f"{len(figures)} figures")  # fmt: skip
+    return 0
+
+
 def _add_config(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--config", default=DATA_CONFIG, help=f"default: {DATA_CONFIG}")
     parser.add_argument("overrides", nargs="*", metavar="key=value", help="config overrides")
@@ -233,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_config(p)
     p.set_defaults(run=_prepare)
 
-    p = sub.add_parser("make-splits", help="write the split files (run once, then committed)")
+    p = sub.add_parser("make-splits", help="write the split files (run once; kept out of git)")
     p.add_argument("--force", action="store_true", help="replace existing split files")
     _add_config(p)
     p.set_defaults(run=_make_splits)
@@ -313,6 +344,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--by", choices=["val_eer", "unseen_val_eer"], default="val_eer",
                    help="unseen_val_eer: mean fmc_val EER on generators not trained on (E2)")
     p.set_defaults(run=_register)
+
+    p = sub.add_parser("report", help="results CSVs from MLflow; with --tables also LaTeX "
+                                      "tables and figures")  # fmt: skip
+    p.add_argument("--config", default="configs/report.yaml")
+    p.add_argument("--out", default="results")
+    p.add_argument("--tables", action="store_true", help="also write tables and figures")
+    p.add_argument("--from-csv", action="store_true",
+                   help="do not query MLflow: rebuild tables and figures from the CSVs in --out")
+    p.set_defaults(run=_report)
     return parser
 
 

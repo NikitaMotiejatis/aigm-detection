@@ -19,6 +19,8 @@ outbox/
 .pytest_cache/
 .ruff_cache/
 graphify-out/
+results/
+splits/
 
 !src/aigm/models
 !src/aigm/data

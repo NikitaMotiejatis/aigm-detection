@@ -1,0 +1,331 @@
+# `aigm report` (WP4). Step 1 writes results/<experiment>.csv for every experiment below; step 2
+# (`--tables`) writes results/tables/<table>.{tex,csv,trace.csv} and results/figures/<figure>.pdf.
+# How rows, columns and cells are defined: src/aigm/report/tables.py. A cell is the mean over the
+# runs matching the table's, the row's and the column's `where` (± sd when there are several).
+experiments:
+  - e1_indomain
+  - e1_lowpass6500
+  - e2_cross_generator
+  - e2_leave_one_out
+  - e3_musicdet_zeroshot_musiccaps
+  - e3_musicdet_zeroshot_fma
+  - e3_musicdet_classcond
+  - e3_musicdet_nolowpass
+  - e4_echoes
+  - e5_robustness
+  - e6_attribution
+  - e6_bandstop
+  - e7_codec
+  - e7_codec_matched
+  - e7_dataset_identity
+
+# Shared pieces (YAML anchors). Keys that are not `experiments`, `tables` or `figures` are ignored.
+_fmc_generator_labels: &fmc_generator_labels
+  MusicGen_medium: MusicGen
+  audioldm2: AudioLDM2
+  musicldm: MusicLDM
+  mustango: Mustango
+  stable_audio_open: Stable Audio Open
+_e1_rows: &e1_rows
+  - {label: ResNet18, where: {train_experiment: e1_indomain, model: resnet18, testset: fmc_test}}
+  - {label: MobileNetV2, where: {train_experiment: e1_indomain, model: mobilenet_v2, testset: fmc_test}}
+  - {label: Small CNN, where: {train_experiment: e1_indomain, model: smallcnn, testset: fmc_test}}
+  - {label: "ResNet18, 6.5 kHz cut", where: {train_experiment: e1_lowpass6500, testset: fmc_test_lowpass6500}}
+_registry_labels: &registry_labels
+  resnet18-fmc: ResNet18 (E1)
+  mobilenet_v2-fmc: MobileNetV2 (E1)
+  smallcnn-fmc: Small CNN (E1)
+  resnet18-fmc-1gen: ResNet18 (E2)
+  mobilenet_v2-fmc-1gen: MobileNetV2 (E2)
+  smallcnn-fmc-1gen: Small CNN (E2)
+  resnet18-fmc-codec: ResNet18 codec-matched (E7)
+  musicdet-classcond: MusicDET class-cond.
+  musicdet-zeroshot-musiccaps: MusicDET zero-shot MC
+  musicdet-zeroshot-fma: MusicDET zero-shot FMA
+_e4_models: &e4_models
+  by: registry_model
+  values: [resnet18-fmc, mobilenet_v2-fmc, smallcnn-fmc, resnet18-fmc-1gen, mobilenet_v2-fmc-1gen,
+           smallcnn-fmc-1gen, resnet18-fmc-codec, musicdet-zeroshot-musiccaps,
+           musicdet-zeroshot-fma, musicdet-classcond]
+  labels: *registry_labels
+_e5_models: &e5_models
+  by: registry_model
+  values: [resnet18-fmc, mobilenet_v2-fmc, smallcnn-fmc, resnet18-fmc-codec, musicdet-classcond,
+           musicdet-zeroshot-musiccaps, musicdet-zeroshot-fma]
+  labels:
+    resnet18-fmc: ResNet18
+    mobilenet_v2-fmc: MobileNetV2
+    smallcnn-fmc: Small CNN
+    resnet18-fmc-codec: ResNet18 codec-m.
+    musicdet-classcond: MusicDET c.-c.
+    musicdet-zeroshot-musiccaps: MusicDET z.-s. MC
+    musicdet-zeroshot-fma: MusicDET z.-s. FMA
+_e5_manipulations: &e5_manipulations
+  by: testset
+  values: [fmc_test, e5_pitch_up1, e5_pitch_up2, e5_pitch_down1, e5_pitch_down2, e5_stretch_080,
+           e5_stretch_090, e5_stretch_110, e5_stretch_120, e5_lowshelf_200, e5_highshelf_4k,
+           e5_lowpass_4k, e5_reverb_room, e5_reverb_hall, e5_noise_30db, e5_noise_20db,
+           e5_noise_10db, e5_mp3_64k, e5_aac_64k, e5_opus_64k]
+  labels:
+    fmc_test: clean
+    e5_pitch_up1: pitch +1
+    e5_pitch_up2: pitch +2
+    e5_pitch_down1: pitch -1
+    e5_pitch_down2: pitch -2
+    e5_stretch_080: stretch 0.8x
+    e5_stretch_090: stretch 0.9x
+    e5_stretch_110: stretch 1.1x
+    e5_stretch_120: stretch 1.2x
+    e5_lowshelf_200: low shelf +6 dB 200 Hz
+    e5_highshelf_4k: high shelf -6 dB 4 kHz
+    e5_lowpass_4k: low-pass 4 kHz
+    e5_reverb_room: reverb, small room
+    e5_reverb_hall: reverb, large hall
+    e5_noise_30db: noise 30 dB SNR
+    e5_noise_20db: noise 20 dB SNR
+    e5_noise_10db: noise 10 dB SNR
+    e5_mp3_64k: MP3 64 kbps
+    e5_aac_64k: AAC 64 kbps
+    e5_opus_64k: Opus 64 kbps
+_e2_matrix: &e2_matrix
+  from: [e2_cross_generator]
+  row_header: "Train \\ Test"
+  rows:
+    by: train_generators
+    values: [MusicGen_medium, audioldm2, musicldm, mustango, stable_audio_open]
+    labels: *fmc_generator_labels
+  columns:
+    - {label: MusicGen, metric: MusicGen_medium/eer}
+    - {label: AudioLDM2, metric: audioldm2/eer}
+    - {label: MusicLDM, metric: musicldm/eer}
+    - {label: Mustango, metric: mustango/eer}
+    - {label: Stable Audio Open, metric: stable_audio_open/eer}
+  scale: 100
+  digits: 1
+  best: min
+
+tables:
+  e1_test:
+    caption: E1, test metrics on fmc_test (the band-check row on fmc_test_lowpass6500), mean ± sd over 3 seeds
+    from: [e7_codec, e1_lowpass6500]
+    where: {kind: eval}
+    row_header: Model
+    rows: *e1_rows
+    columns:
+      - {label: EER (%), metric: eer, best: min}
+      - {label: AUC, metric: auc, scale: 1, digits: 4, best: max}
+      - {label: Accuracy (%), metric: accuracy, best: max}
+      - {label: Balanced acc. (%), metric: balanced_accuracy, best: max}
+      - {label: F1 (%), metric: f1, best: max}
+      - {label: TPR (%), metric: tpr, best: max}
+      - {label: FPR (%), metric: fpr, best: min}
+    scale: 100
+
+  e1_per_generator:
+    caption: E1, test EER (%) per generator, real tracks against one generator's tracks
+    from: [e7_codec, e1_lowpass6500]
+    where: {kind: eval}
+    row_header: Model
+    rows: *e1_rows
+    columns:
+      - {label: MusicGen, metric: MusicGen_medium/eer}
+      - {label: AudioLDM2, metric: audioldm2/eer}
+      - {label: MusicLDM, metric: musicldm/eer}
+      - {label: Mustango, metric: mustango/eer}
+      - {label: Stable Audio Open, metric: stable_audio_open/eer}
+    scale: 100
+    best: min
+
+  e7_codec:
+    caption: E7 part 1, test EER (%) under the codec conditions C0-C2
+    from: [e7_codec, e3_musicdet_classcond]
+    where: {kind: eval}
+    row_header: Model
+    rows:
+      - {label: ResNet18, where: {train_experiment: e1_indomain, model: resnet18}}
+      - {label: MobileNetV2, where: {train_experiment: e1_indomain, model: mobilenet_v2}}
+      - {label: Small CNN, where: {train_experiment: e1_indomain, model: smallcnn}}
+      - {label: MusicDET class-cond., where: {train_experiment: e3_musicdet_classcond}}
+    columns:
+      by: testset
+      values: [fmc_test, fmc_test_c1_aac, fmc_test_c1_opus, fmc_test_c2_aac, fmc_test_c2_opus]
+      labels: {fmc_test: C0 as is, fmc_test_c1_aac: C1 AAC, fmc_test_c1_opus: C1 Opus,
+               fmc_test_c2_aac: C2 AAC, fmc_test_c2_opus: C2 Opus}
+    metric: eer
+    scale: 100
+    bold: none
+
+  e7_flips:
+    caption: E7 part 1, generated tracks whose decision changes against C0 (%), at the validation threshold
+    from: [e7_codec]
+    where: {kind: eval, train_experiment: e1_indomain}
+    row_header: Model
+    rows:
+      by: model
+      values: [resnet18, mobilenet_v2, smallcnn]
+      labels: {resnet18: ResNet18, mobilenet_v2: MobileNetV2, smallcnn: Small CNN}
+    columns:
+      - {label: C1 AAC, where: {testset: fmc_test_c1_aac}, metric: flip_rate_generated}
+      - {label: C1 Opus, where: {testset: fmc_test_c1_opus}, metric: flip_rate_generated}
+      - {label: C2 AAC, where: {testset: fmc_test_c2_aac}, metric: flip_rate_generated}
+      - {label: C2 Opus, where: {testset: fmc_test_c2_opus}, metric: flip_rate_generated}
+      - {label: C2 AAC real, where: {testset: fmc_test_c2_aac}, metric: flip_rate_real}
+      - {label: C2 Opus real, where: {testset: fmc_test_c2_opus}, metric: flip_rate_real}
+    scale: 100
+    bold: none
+
+  e7_codec_matched:
+    caption: E7 part 2, test EER (%) of ResNet18 trained with codec-matched generated clips
+    from: [e7_codec_matched, e7_codec]
+    where: {kind: eval, model: resnet18}
+    row_header: Condition
+    rows:
+      by: testset
+      values: [fmc_test, fmc_test_c1_aac, fmc_test_c1_opus]
+      labels: {fmc_test: C0 as is, fmc_test_c1_aac: C1 AAC, fmc_test_c1_opus: C1 Opus}
+    columns:
+      - {label: Codec-matched, where: {train_experiment: e7_codec_matched}}
+      - {label: E1 ResNet18, where: {train_experiment: e1_indomain}}
+    metric: eer
+    scale: 100
+    bold: none
+
+  e2_matrix_resnet18:
+    <<: *e2_matrix
+    caption: E2, test EER (%) of ResNet18 trained on one generator (rows) per test generator (columns)
+    where: {kind: eval, testset: fmc_test, model: resnet18}
+  e2_matrix_mobilenet_v2:
+    <<: *e2_matrix
+    caption: E2, the same for MobileNetV2
+    where: {kind: eval, testset: fmc_test, model: mobilenet_v2}
+  e2_matrix_smallcnn:
+    <<: *e2_matrix
+    caption: E2, the same for the small CNN
+    where: {kind: eval, testset: fmc_test, model: smallcnn}
+
+  e2_leave_one_out:
+    caption: E2, leave-one-generator-out, test EER (%) on the held-out generator
+    from: [e2_leave_one_out]
+    where: {kind: eval, testset: fmc_test}
+    row_header: Held out
+    rows:
+      by: held_out_generators
+      values: [MusicGen_medium, audioldm2, musicldm, mustango, stable_audio_open]
+      labels: *fmc_generator_labels
+    columns:
+      by: model
+      values: [resnet18, mobilenet_v2, smallcnn]
+      labels: {resnet18: ResNet18, mobilenet_v2: MobileNetV2, smallcnn: Small CNN}
+    metric: "{held_out_generators}/eer"
+    scale: 100
+    digits: 1
+    bold: row
+    best: min
+
+  e3_musicdet:
+    caption: E3, MusicDET test EER (%), pooled and mean over generators
+    from: [e3_musicdet_zeroshot_musiccaps, e3_musicdet_nolowpass, e3_musicdet_zeroshot_fma,
+           e3_musicdet_classcond]
+    where: {kind: eval}
+    row_header: Condition
+    rows:
+      - label: (a) zero-shot MusicCaps, all bins
+        where: {train_experiment: e3_musicdet_zeroshot_musiccaps, param.model.f_max_hz: null, testset: fmc_test}
+      - label: (a) zero-shot MusicCaps, cut at 7 kHz
+        where: {train_experiment: e3_musicdet_zeroshot_musiccaps, param.model.f_max_hz: "7000", testset: fmc_test}
+      - label: (a) no low-pass, full band
+        where: {train_experiment: e3_musicdet_nolowpass, testset: fmc_test_nolowpass}
+      - label: (a) no low-pass, generated resampled
+        where: {train_experiment: e3_musicdet_nolowpass, testset: fmc_test_nolowpass_resampled}
+      - label: (b) zero-shot FMA, cut at 7 kHz
+        where: {train_experiment: e3_musicdet_zeroshot_fma, param.model.f_max_hz: "7000", testset: fmc_test}
+      - label: (b) the same, FMA real
+        where: {train_experiment: e3_musicdet_zeroshot_fma, param.model.f_max_hz: "7000", testset: fmc_test_fma_real}
+      - label: (c) class-conditional
+        where: {train_experiment: e3_musicdet_classcond, testset: fmc_test}
+    columns:
+      - {label: Test EER, metric: eer}
+      - {label: Mean over generators, metric: generator_mean_eer}
+      - {label: Best direction, metric: generator_mean_eer_best_direction}
+    scale: 100
+    digits: 1
+    best: min
+
+  e4_tpr:
+    caption: E4, Echoes, share of generated tracks detected (%) at the validation threshold, and the false-positive rate on MusicCaps test
+    from: [e4_echoes]
+    where: {kind: eval}
+    row_header: Model
+    rows: *e4_models
+    columns:
+      - {label: musicgen, metric: musicgen/tpr, where: {testset: echoes}}
+      - {label: audioldm, metric: audioldm/tpr, where: {testset: echoes}}
+      - {label: stableaudio, metric: stableaudio/tpr, where: {testset: echoes}}
+      - {label: acestep, metric: acestep/tpr, where: {testset: echoes}}
+      - {label: brev, metric: brev/tpr, where: {testset: echoes}}
+      - {label: diffrhythm, metric: diffrhythm/tpr, where: {testset: echoes}}
+      - {label: elevenlabs, metric: elevenlabs/tpr, where: {testset: echoes}}
+      - {label: mubert, metric: mubert/tpr, where: {testset: echoes}}
+      - {label: producer, metric: producer/tpr, where: {testset: echoes}}
+      - {label: songgen, metric: songgen/tpr, where: {testset: echoes}}
+      - {label: suno, metric: suno/tpr, where: {testset: echoes}}
+      - {label: udio, metric: udio/tpr, where: {testset: echoes}}
+      - {label: All, metric: tpr, where: {testset: echoes}}
+      - {label: Real FPR, metric: fpr, where: {testset: echoes_vs_musiccaps}}
+    scale: 100
+    digits: 1
+    bold: none
+
+  e4_eer:
+    caption: E4, Echoes, EER (%) against each real pool, pooled and by group of generated tracks
+    from: [e4_echoes]
+    where: {kind: eval}
+    row_header: Model
+    rows: *e4_models
+    columns:
+      - {label: MC pooled, metric: eer, where: {testset: echoes_vs_musiccaps}}
+      - {label: MC known, metric: family/known/eer, where: {testset: echoes_vs_musiccaps}}
+      - {label: MC unseen, metric: family/unseen/eer, where: {testset: echoes_vs_musiccaps}}
+      - {label: MC MP3, metric: format/mp3/eer, where: {testset: echoes_vs_musiccaps}}
+      - {label: MC WAV, metric: format/wav/eer, where: {testset: echoes_vs_musiccaps}}
+      - {label: FMA pooled, metric: eer, where: {testset: echoes_vs_fma}}
+      - {label: FMA known, metric: family/known/eer, where: {testset: echoes_vs_fma}}
+      - {label: FMA unseen, metric: family/unseen/eer, where: {testset: echoes_vs_fma}}
+    scale: 100
+    digits: 1
+    best: min
+
+  e5_eer:
+    caption: E5, test EER (%) per manipulation (both classes manipulated)
+    from: [e5_robustness]
+    where: {kind: eval}
+    row_header: Manipulation
+    rows: *e5_manipulations
+    columns: *e5_models
+    metric: eer
+    scale: 100
+    digits: 1
+    bold: row
+    best: min
+
+  e5_flips_generated:
+    caption: E5, generated tracks whose decision changes against clean fmc_test (%)
+    from: [e5_robustness]
+    where: {kind: eval}
+    row_header: Manipulation
+    rows:
+      <<: *e5_manipulations
+      values: [e5_pitch_up1, e5_pitch_up2, e5_pitch_down1, e5_pitch_down2, e5_stretch_080,
+               e5_stretch_090, e5_stretch_110, e5_stretch_120, e5_lowshelf_200, e5_highshelf_4k,
+               e5_lowpass_4k, e5_reverb_room, e5_reverb_hall, e5_noise_30db, e5_noise_20db,
+               e5_noise_10db, e5_mp3_64k, e5_aac_64k, e5_opus_64k]
+    columns: *e5_models
+    metric: flip_rate_generated
+    scale: 100
+    digits: 1
+    bold: none
+
+figures:
+  e2_matrix_resnet18: {table: e2_matrix_resnet18, label: EER (%), digits: 1, vmax: 60,
+                       xlabel: Test generator, ylabel: Training generator}
+  e5_eer: {table: e5_eer, label: EER (%), digits: 1, vmax: 60}

@@ -422,6 +422,47 @@ its correlation with the attribution share of each band. The CSVs and PDF figure
 `results/e6/` and are logged as an `aggregate` run. An eval suite may list `run:<id>` for
 training runs that are not in the registry.
 
+### Results, tables and figures (machine A)
+
+```bash
+make report                           # = aigm report --tables
+uv run aigm report                    # results/<experiment>.csv only
+uv run aigm report --from-csv         # rebuild tables and figures from the committed CSVs, no MLflow
+```
+
+`aigm report` reads the experiments listed in `configs/report.yaml` from MLflow and writes one
+CSV per experiment to `results/`. A row is one finished run that is not `dirty`, with its run
+id, git commit, machine, cache and split hashes. Evaluation rows also carry the model, seed and
+parameters of the training run they evaluate. If a run was evaluated on a test set more than
+once, only the newest evaluation is kept. The command refuses to run while `outbox/` holds
+results (run `aigm sync` first).
+
+`--tables` also builds the tables defined in `configs/report.yaml`. For each table it writes
+`results/tables/<name>.tex` (a booktabs `tabular`, mean ± sd over seeds, best value in bold),
+`<name>.csv` (the same values) and `<name>.trace.csv` (the run ids behind every cell). Heatmaps
+go to `results/figures/<name>.pdf`. `tests/test_report.py` recomputes every table cell from the 
+run ids in its trace, and checks that every number in each `.tex` file is one of them.
+
+### Publication on the Hugging Face Hub
+
+```bash
+uv run --group publish python scripts/publish_hf.py           # builds outputs/hf/<model>/, uploads nothing
+uv run --group publish python scripts/publish_hf.py --upload --namespace <hf-user-or-org>
+```
+
+For every registry model in the local cache, the script builds a folder with:
+
+- `model.safetensors` and the resolved `config.yaml`
+- `meta.json`, with the validation threshold and the training run
+- the split files with `SHA256SUMS`
+- the results tables as CSV
+- a model card (`README.md`) generated from `results/*.csv`: training data, metrics, the codec
+  confound, intended use
+
+The licence is CC BY-NC 4.0. No audio and no MLflow history are included. With `--upload`, each
+folder goes to a private repository `<namespace>/aigm-<model>`; it needs `hf auth login`. Run
+it once, after the tables are final.
+
 ### Backup and read-only mirror
 
 ```bash
