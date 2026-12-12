@@ -438,7 +438,8 @@ once, only the newest evaluation is kept. The command refuses to run while `outb
 results (run `aigm sync` first).
 
 `--tables` also builds the tables defined in `configs/report.yaml`. For each table it writes
-`results/tables/<name>.tex` (a booktabs `tabular`, mean ± sd over seeds, best value in bold),
+`results/tables/<name>.tex` (a booktabs `tabular` in a `table` float with its caption and
+`\label{tab:<name>}`, mean ± sd over seeds, best value in bold),
 `<name>.csv` (the same values) and `<name>.trace.csv` (the run ids behind every cell). Heatmaps
 go to `results/figures/<name>.pdf`. `tests/test_report.py` recomputes every table cell from the 
 run ids in its trace, and checks that every number in each `.tex` file is one of them.
