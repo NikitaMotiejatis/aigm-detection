@@ -3,7 +3,7 @@ GIT_DIRTY := $(shell test -n "$$(git status --porcelain)" && echo true || echo f
 IMAGE_TAG := $(shell git rev-parse --short=12 HEAD)$(if $(filter true,$(GIT_DIRTY)),-dirty)
 IMAGE := aigm:$(IMAGE_TAG)
 
-.PHONY: lint test image submit mlflow-up mlflow-down mlflow-mirror mlflow-mirror-down
+.PHONY: lint test image submit report mlflow-up mlflow-down mlflow-mirror mlflow-mirror-down
 
 lint:
 	uv run ruff check .
@@ -20,6 +20,9 @@ image:
 
 submit:
 	uv run python scripts/submit.py $(EXP) --image $(IMAGE) $(ARGS)
+
+report:
+	uv run aigm report --tables
 
 mlflow-up:
 	mkdir -p mlflow-data

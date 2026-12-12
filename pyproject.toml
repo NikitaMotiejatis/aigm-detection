@@ -27,6 +27,10 @@ aigm = "aigm.cli:main"
 
 [dependency-groups]
 dev = ["ruff", "pytest"]
+publish = [
+    "huggingface-hub>=2.7.0",
+    "safetensors>=0.8.0",
+]
 
 [build-system]
 requires = ["hatchling"]
