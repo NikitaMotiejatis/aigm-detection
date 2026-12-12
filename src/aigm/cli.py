@@ -208,8 +208,6 @@ def _register(args: argparse.Namespace) -> int:
 
 
 def _report(args: argparse.Namespace) -> int:
-    import shutil
-
     from omegaconf import OmegaConf
 
     cfg = OmegaConf.load(args.config)
