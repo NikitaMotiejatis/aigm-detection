@@ -107,7 +107,7 @@ def test_tables_show_mean_sd_bold_and_trace(tmp_path):
     assert shown.loc["ResNet18", "EER (%)"] == "1.10 ± 0.10"
     assert shown.loc["Small_CNN", "Held out"] == "6.00 ± 0.00"
     tex = (tmp_path / "tables" / "t.tex").read_text()
-    assert r"\textbf{1.10} $\pm$ 0.10" in tex and r"\textbf{0.980}" in tex
+    assert r"\textbf{1.10} {\scriptsize $\pm$ 0.10}" in tex and r"\textbf{0.980}" in tex
     assert r"Small\_CNN" in tex and r"EER (\%)" in tex
     assert r"\label{tab:t}" in tex and r"\end{table}" in tex
     assert set(traces["t"]["n"]) == {3}

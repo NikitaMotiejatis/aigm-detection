@@ -138,7 +138,7 @@ def _bold(cells: pd.DataFrame, along: str) -> set[tuple[str, str]]:
 def _latex_cell(cell: pd.Series, bold: bool) -> str:
     mean, _, sd = cell["shown"].partition(" ± ")
     text = rf"\textbf{{{mean}}}" if bold and mean != "--" else mean
-    return f"{text} $\\pm$ {sd}" if sd else text
+    return f"{text} {{\\scriptsize $\\pm$ {sd}}}" if sd else text
 
 
 def _latex(name: str, spec, rows, columns, cells: pd.DataFrame, bold: set) -> str:
